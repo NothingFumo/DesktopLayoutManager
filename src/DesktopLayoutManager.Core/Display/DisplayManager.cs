@@ -113,6 +113,54 @@ public sealed class DisplayCacheCleaner
         return deleted;
     }
 
+    /// <summary>
+    /// 自动检测活动显示器标识：取 Connectivity 中"裸条目"（单 ^ 分隔，即内屏单独连接）的前缀。
+    /// 兜底 Enum\DISPLAY 子键。结果仅供参考，删除前必须预览。
+    /// </summary>
+    public static IReadOnlyList<string> DetectActivePatterns()
+    {
+        var result = new List<string>();
+        using var conn = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers\Connectivity");
+        if (conn != null)
+        {
+            // 裸条目：名称不含第二个 ^，如 LEN90530_2D_07E3_EB^5429CA...
+            var bare = conn.GetSubKeyNames()
+                .Where(n => n.Count(c => c == '^') == 1)
+                .OrderBy(n => n.Length)
+                .FirstOrDefault();
+            if (bare != null)
+            {
+                var prefix = bare.Split('^')[0];
+                if (prefix.Length > 0)
+                {
+                    result.Add(prefix);
+                    // 去尾数字基标识（LEN90530 → LEN9053），覆盖两种命名
+                    var trimmed = System.Text.RegularExpressions.Regex.Replace(prefix, @"\d+$", string.Empty);
+                    if (trimmed.Length >= 4 && trimmed != prefix)
+                    {
+                        result.Add(trimmed);
+                    }
+                }
+            }
+        }
+
+        using var enumKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            @"SYSTEM\CurrentControlSet\Enum\DISPLAY");
+        if (enumKey != null)
+        {
+            foreach (var name in enumKey.GetSubKeyNames())
+            {
+                if (!result.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    result.Add(name);
+                }
+            }
+        }
+
+        return result;
+    }
+
     private bool IsActive(string name)
     {
         foreach (var pattern in ActivePatterns)

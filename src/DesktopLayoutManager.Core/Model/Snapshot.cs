@@ -18,6 +18,9 @@ public sealed record Snapshot
 
     public TopologySignature Topology { get; init; } = new();
 
+    /// <summary>用户覆盖：此快照仅用于指定显示模式（自动匹配优先）。</summary>
+    public DisplayMode? DisplayModeOverride { get; init; }
+
     public ViewState? ViewState { get; init; }
 
     /// <summary>原始 IconLayouts 字节（base64 序列化），仅诊断用。</summary>

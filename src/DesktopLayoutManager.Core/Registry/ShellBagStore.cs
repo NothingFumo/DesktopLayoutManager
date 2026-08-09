@@ -53,6 +53,22 @@ public sealed class ShellBagStore
         key?.DeleteSubKeyTree("1", throwOnMissingSubKey: false);
     }
 
+    /// <summary>重建桌面 Bag 键并写回视图状态（缓存重置流程的第 5 步）。</summary>
+    public void RestoreViewState(ViewState state)
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(DesktopBagKey, true);
+        key.SetValue("FFlags", unchecked((int)state.FFlags), Microsoft.Win32.RegistryValueKind.DWord);
+        key.SetValue("IconSize", state.IconSize, Microsoft.Win32.RegistryValueKind.DWord);
+        if (state.Sort != null)
+        {
+            key.SetValue("Sort", state.Sort, Microsoft.Win32.RegistryValueKind.Binary);
+        }
+
+        key.SetValue("LogicalViewMode", state.LogicalViewMode, Microsoft.Win32.RegistryValueKind.DWord);
+        key.SetValue("Mode", state.Mode, Microsoft.Win32.RegistryValueKind.DWord);
+        key.SetValue("GroupView", state.GroupView, Microsoft.Win32.RegistryValueKind.DWord);
+    }
+
     private static uint GetUInt(RegistryKey key, string name) =>
         key.GetValue(name) is int i ? unchecked((uint)i) : 0u;
 

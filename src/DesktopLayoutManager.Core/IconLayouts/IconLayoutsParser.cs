@@ -32,7 +32,11 @@ public sealed record IconLayoutRecord(int Index, string Name, string Suffix)
 }
 
 /// <summary>坐标表条目。X=列号；W=(行号+1) mod 网格行数（行 8 → 0）；Y 实测恒为 0（未知语义）。</summary>
-public readonly record struct IconCoordinate(int Index, float X, float Y, float W);
+public readonly record struct IconCoordinate(int Index, float X, float Y, float W)
+{
+    /// <summary>由 W 还原行号：W=0 表示末行（(rows-1)）。</summary>
+    public int RowOf(int gridRows) => W <= 0 ? Math.Max(gridRows - 1, 0) : (int)Math.Round(W) - 1;
+}
 
 /// <summary>
 /// <c>IconLayouts</c> 二进制解析器。格式未公开，解析全程防御式：

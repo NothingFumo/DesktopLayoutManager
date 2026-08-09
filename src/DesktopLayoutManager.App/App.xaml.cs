@@ -147,7 +147,14 @@ public partial class App : System.Windows.Application
         var listView = new DesktopListView();
         var store = new SnapshotStore(SnapshotsDir);
         var restore = new LayoutRestoreService(listView);
-        _guard = new LayoutGuard(listView, store, restore);
+        var s = Settings.Load();
+        _guard = new LayoutGuard(listView, store, restore, new GuardOptions
+        {
+            StabilitySamples = s.StabilitySamples,
+            StabilityTimeoutSeconds = s.StabilityTimeoutSeconds,
+            MinMatchRatio = s.MinMatchRatio,
+            MaxCountDeviation = s.MaxCountDeviation
+        });
         _guard.Notified += n => Dispatcher.Invoke(() =>
         {
             _trayIcon?.ShowBalloonTip(3000, "DesktopLayoutManager 守护",

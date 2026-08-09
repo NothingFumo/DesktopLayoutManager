@@ -1,0 +1,177 @@
+using DesktopLayoutManager.Core.Display;
+using DesktopLayoutManager.Core.Model;
+using DesktopLayoutManager.Core.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace DesktopLayoutManager.App.Pages;
+
+public sealed partial class DashboardPage : Page
+{
+    public DashboardPage()
+    {
+        InitializeComponent();
+        AppServices.CreateGuardIfNeeded();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        RefreshGuardStatus();
+        RefreshEvents();
+        AppServices.Guard!.Notified += _ =>
+        {
+            DispatcherQueue.TryEnqueue(() => { RefreshGuardStatus(); RefreshEvents(); });
+        };
+    }
+
+    private void RefreshGuardStatus()
+    {
+        var guard = AppServices.Guard;
+        if (guard == null)
+        {
+            return;
+        }
+
+        GuardToggleButton.Content = guard.IsRunning ? "停止守护" : "启动守护";
+        GuardStatusText.Text = guard.IsRunning ? "守护状态：运行中" : "守护状态：已停止";
+        UndoButton.IsEnabled = AppServices.Undo.Exists;
+    }
+
+    private void RefreshEvents()
+    {
+        RecentEventsList.ItemsSource = AppServices.History.Load()
+            .OrderByDescending(e => e.Time)
+            .Take(10)
+            .Select(e => new { TimeText = e.Time.ToString("HH:mm:ss"), e.Message })
+            .ToList();
+        GuardDetailText.Text = AppServices.History.Load().LastOrDefault()?.Message ?? "尚无事件";
+    }
+
+    private void GuardToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var guard = AppServices.Guard;
+        if (guard == null)
+        {
+            return;
+        }
+
+        if (guard.IsRunning)
+        {
+            guard.Stop();
+        }
+        else
+        {
+            guard.Start();
+        }
+
+        RefreshGuardStatus();
+    }
+
+    private void Capture_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var snapshot = AppServices.Capture.Capture($"布局 {DateTime.Now:yyyy-MM-dd HH:mm}");
+            AppServices.SnapshotStore.Save(snapshot);
+            AppServices.History.Append($"手动采集：{snapshot.Layout.Icons.Count} 个图标", GuardEventLevel.Success);
+            RefreshEvents();
+        }
+        catch (Exception ex)
+        {
+            AppServices.History.Append($"采集失败：{ex.Message}", GuardEventLevel.Error);
+            RefreshEvents();
+        }
+    }
+
+    private void RestoreLatest_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var latest = AppServices.SnapshotStore.List().FirstOrDefault();
+            if (latest == null)
+            {
+                AppServices.History.Append("无可恢复布局：请先采集保存", GuardEventLevel.Warning);
+                RefreshEvents();
+                return;
+            }
+
+            AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
+            var result = AppServices.Restore.Restore(latest.Layout);
+            AppServices.History.Append($"已恢复「{latest.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标", GuardEventLevel.Success);
+            RefreshGuardStatus();
+            RefreshEvents();
+        }
+        catch (Exception ex)
+        {
+            AppServices.History.Append($"恢复失败：{ex.Message}", GuardEventLevel.Error);
+            RefreshEvents();
+        }
+    }
+
+    private void Undo_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var undo = AppServices.Undo.Load();
+            if (undo == null)
+            {
+                return;
+            }
+
+            var result = AppServices.Restore.Restore(undo.Layout);
+            AppServices.Undo.Clear();
+            AppServices.History.Append($"已撤销恢复：{result.RestoredCount} 个图标", GuardEventLevel.Success);
+            RefreshGuardStatus();
+            RefreshEvents();
+        }
+        catch (Exception ex)
+        {
+            AppServices.History.Append($"撤销失败：{ex.Message}", GuardEventLevel.Error);
+            RefreshEvents();
+        }
+    }
+
+    private void SwitchMode_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (ModeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string mode)
+            {
+                return;
+            }
+
+            var displayMode = mode switch
+            {
+                "internal" => DisplayMode.Internal,
+                "clone" => DisplayMode.Clone,
+                "extend" => DisplayMode.Extend,
+                "external" => DisplayMode.External,
+                _ => DisplayMode.Extend
+            };
+
+            var switcher = new DisplaySwitcher();
+            switcher.Switch(displayMode, 8);
+
+            var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
+            var icons = AppServices.ListView.ReadIcons();
+            var grid = LayoutCaptureService.InferGrid(icons);
+            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, displayMode);
+            if (matched != null)
+            {
+                var result = AppServices.Restore.Restore(matched.Layout);
+                AppServices.History.Append($"模式切换后恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount}", GuardEventLevel.Success);
+            }
+            else
+            {
+                AppServices.History.Append("模式切换完成，无匹配快照", GuardEventLevel.Warning);
+            }
+
+            RefreshEvents();
+        }
+        catch (Exception ex)
+        {
+            AppServices.History.Append($"切换失败：{ex.Message}", GuardEventLevel.Error);
+            RefreshEvents();
+        }
+    }
+}

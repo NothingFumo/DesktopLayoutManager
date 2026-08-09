@@ -1,0 +1,15 @@
+<UserControl
+    x:Class="DesktopLayoutManager.App.Controls.IconCanvas"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    PointerWheelChanged="OnPointerWheelChanged">
+    <ScrollViewer x:Name="Scroller"
+                  HorizontalScrollBarVisibility="Auto"
+                  VerticalScrollBarVisibility="Auto">
+        <Canvas x:Name="Root" Background="Transparent" MinWidth="400" MinHeight="300">
+            <Canvas.RenderTransform>
+                <ScaleTransform x:Name="Zoom"/>
+            </Canvas.RenderTransform>
+        </Canvas>
+    </ScrollViewer>
+</UserControl>

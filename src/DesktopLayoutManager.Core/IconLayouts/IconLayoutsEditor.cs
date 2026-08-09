@@ -113,6 +113,41 @@ public sealed class IconLayoutsEditor
         return Apply(bytes, $"设置记录 {index} 坐标 → 列 {column} 行 {row}");
     }
 
+    /// <summary>交换两条记录的坐标（Alt+拖拽语义，单步撤销）。</summary>
+    public EditorResult SwapCoordinates(int indexA, int indexB)
+    {
+        if (indexA < 0 || indexA >= _data.Records.Count || indexB < 0 || indexB >= _data.Records.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(indexA));
+        }
+
+        if (indexA == indexB)
+        {
+            throw new ArgumentException("不能与自身交换。", nameof(indexB));
+        }
+
+        int rows = GridRows();
+        var coordA = CoordinateOf(indexA, _data, rows);
+        var coordB = CoordinateOf(indexB, _data, rows);
+        var layout = BuildLayout(_data.Records, _data.Grid ?? new Grid(0, 0), _data,
+            i =>
+            {
+                if (i == indexA)
+                {
+                    return coordB;
+                }
+
+                if (i == indexB)
+                {
+                    return coordA;
+                }
+
+                return CoordinateOf(i, _data, rows);
+            });
+        var bytes = IconLayoutsWriter.Build(layout, _data.GridIndex);
+        return Apply(bytes, $"交换记录 {indexA} ↔ {indexB} 坐标");
+    }
+
     /// <summary>新增记录（追加到末尾，坐标默认 0,0）。</summary>
     public EditorResult AddRecord(string name, IconKind kind, int column = 0, int row = 0)
     {

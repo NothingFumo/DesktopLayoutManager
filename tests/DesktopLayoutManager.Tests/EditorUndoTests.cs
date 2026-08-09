@@ -90,3 +90,38 @@ public class EditorUndoTests
         Assert.Equal(moved, editor.Bytes);
     }
 }
+
+public class SwapCoordinateTests
+{
+    private static readonly string SamplePath = Path.Combine(AppContext.BaseDirectory, "assets", "IconLayouts.bin");
+
+    [Fact]
+    public void 交换坐标_两记录对调且单步撤销()
+    {
+        var bytes = File.ReadAllBytes(SamplePath);
+        var editor = new IconLayoutsEditor(null!, null!, bytes);
+        var beforeA = editor.Data.Coordinates.First(c => c.Index == 3);
+        var beforeB = editor.Data.Coordinates.First(c => c.Index == 5);
+
+        editor.SwapCoordinates(3, 5);
+        var afterA = editor.Data.Coordinates.First(c => c.Index == 3);
+        var afterB = editor.Data.Coordinates.First(c => c.Index == 5);
+
+        Assert.Equal(beforeB.X, afterA.X);
+        Assert.Equal(beforeA.X, afterB.X);
+        Assert.Equal(1, editor.UndoCount); // 单步
+
+        editor.Undo();
+        var backA = editor.Data.Coordinates.First(c => c.Index == 3);
+        Assert.Equal(beforeA.X, backA.X);
+    }
+
+    [Fact]
+    public void 交换坐标_自身或越界抛出()
+    {
+        var bytes = File.ReadAllBytes(SamplePath);
+        var editor = new IconLayoutsEditor(null!, null!, bytes);
+        Assert.Throws<ArgumentException>(() => editor.SwapCoordinates(3, 3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => editor.SwapCoordinates(3, 9999));
+    }
+}

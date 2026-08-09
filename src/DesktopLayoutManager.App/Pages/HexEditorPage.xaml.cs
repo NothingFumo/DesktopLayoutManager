@@ -146,8 +146,9 @@ public sealed partial class HexEditorPage : Page
             ? $"{_editor.Data.Records.Count} 条记录 · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 与桌面一致 {syncCount} 条 · 已修改 {_dirtyIndices.Count} 条"
             : $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条（桌面不可读）";
 
+
         HexCanvas.Rebuild(items);
-        HexCanvas.FitToView();
+        HexCanvas.ZoomFactor = 1.0; // 编辑页默认 1:1，滚动查看，Ctrl+滚轮缩放
     }
 
     // ---------- 画布事件 ----------
@@ -485,6 +486,11 @@ public sealed partial class HexEditorPage : Page
         if (counts.TryGetValue("网格", out int g)) parts.Add($"{g} 次网格调整");
         if (counts.TryGetValue("原始编辑", out int raw)) parts.Add($"{raw} 次原始编辑");
         return parts.Count > 0 ? string.Join("、", parts) : "无变更";
+    }
+
+    private void Fit_Click(object sender, RoutedEventArgs e)
+    {
+        HexCanvas.FitToView();
     }
 
     /// <summary>把编辑结果应用到桌面：按名称（归一化）匹配，像素 = 桌面几何映射。</summary>

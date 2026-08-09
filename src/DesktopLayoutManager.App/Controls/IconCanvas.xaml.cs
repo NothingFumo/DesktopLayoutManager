@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using DesktopLayoutManager.Core.Services;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
@@ -95,6 +96,12 @@ public sealed partial class IconCanvas : UserControl
         SelectionChanged?.Invoke(name);
     }
 
+    /// <summary>
+    /// 真实几何（当前桌面 ListView 推导）：非空时图标按真实像素步长/原点放置，
+    /// 画布布局与桌面等比例（字节编辑页与桌面一致）。空时回退 Mode 网格。
+    /// </summary>
+    public LayoutGeometry? RealGeometry { get; set; }
+
     /// <summary>显示模式（决定格与图标尺寸）。</summary>
     public IconCanvasMode Mode
     {
@@ -116,7 +123,27 @@ public sealed partial class IconCanvas : UserControl
 
     private double CellWidth => _mode == IconCanvasMode.Compact ? CompactCellWidth : NormalCellWidth;
     private double CellHeight => _mode == IconCanvasMode.Compact ? CompactCellHeight : NormalCellHeight;
-    private double IconSize => _mode == IconCanvasMode.Compact ? 32 : 40;
+    private double IconSize => UseRealGeometry ? 40 : (_mode == IconCanvasMode.Compact ? 32 : 40);
+
+    private bool UseRealGeometry => RealGeometry != null;
+
+    /// <summary>图标块在画布上的位置（真实几何时按像素原点+步长；否则按网格）。</summary>
+    private (double X, double Y) BlockPosition(int col, int row)
+    {
+        if (RealGeometry is { } g)
+        {
+            var r = g.CellRect(col, row);
+            return (8 + r.X, 8 + r.Y);
+        }
+
+        return (8 + col * CellWidth + 4, 8 + row * CellHeight + 4);
+    }
+
+    private (double W, double H) BlockSize => RealGeometry != null
+        ? (Math.Max(RealGeometry.CellWidth - 8, 24), Math.Max(RealGeometry.CellHeight - 8, 24))
+        : (CellWidth - 8, CellHeight - 8);
+
+    private double BlockFontSize => UseRealGeometry ? 11 : (_mode == IconCanvasMode.Compact ? 9 : 11);
 
     /// <summary>重新渲染（数据变更后调用）。</summary>
     public void Rebuild(IReadOnlyList<IconCanvasItem> items)
@@ -126,27 +153,33 @@ public sealed partial class IconCanvas : UserControl
         _ghost = null;
         _targetHighlight = null;
 
-        double width = Math.Max(GridColumns * CellWidth + 16, 400);
-        double height = Math.Max(GridRows * CellHeight + 16, 300);
-        Root.Width = width;
-        Root.Height = height;
+        double contentW = UseRealGeometry
+            ? 8 + GridColumns * Math.Max(RealGeometry!.CellWidth, 1) + 16
+            : GridColumns * CellWidth + 16;
+        double contentH = UseRealGeometry
+            ? 8 + GridRows * Math.Max(RealGeometry!.CellHeight, 1) + 16
+            : GridRows * CellHeight + 16;
+        Root.Width = Math.Max(contentW, 400);
+        Root.Height = Math.Max(contentH, 300);
 
         // 网格底格
         for (int c = 0; c < GridColumns; c++)
         {
             for (int r = 0; r < GridRows; r++)
             {
+                var (bx, by) = BlockPosition(c, r);
+                var (bw, bh) = BlockSize;
                 var cell = new Rectangle
                 {
-                    Width = CellWidth - 6,
-                    Height = CellHeight - 6,
+                    Width = bw,
+                    Height = bh,
                     Stroke = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
                     StrokeThickness = 1,
                     RadiusX = 6,
                     RadiusY = 6
                 };
-                Canvas.SetLeft(cell, 8 + c * CellWidth + 3);
-                Canvas.SetTop(cell, 8 + r * CellHeight + 3);
+                Canvas.SetLeft(cell, bx);
+                Canvas.SetTop(cell, by);
                 Root.Children.Add(cell);
             }
         }
@@ -155,8 +188,9 @@ public sealed partial class IconCanvas : UserControl
         foreach (var item in items)
         {
             var block = BuildBlock(item);
-            Canvas.SetLeft(block, 8 + item.Column * CellWidth + 4);
-            Canvas.SetTop(block, 8 + item.Row * CellHeight + 4);
+            var (bx, by) = BlockPosition(item.Column, item.Row);
+            Canvas.SetLeft(block, bx);
+            Canvas.SetTop(block, by);
             Root.Children.Add(block);
         }
     }
@@ -164,10 +198,11 @@ public sealed partial class IconCanvas : UserControl
     private Border BuildBlock(IconCanvasItem item)
     {
         bool selected = string.Equals(item.Name, SelectedName, StringComparison.Ordinal);
+        var (bw, bh) = BlockSize;
         var block = new Border
         {
-            Width = CellWidth - 8,
-            Height = CellHeight - 8,
+            Width = bw,
+            Height = bh,
             Background = new SolidColorBrush(BackgroundColor(item, selected)),
             BorderBrush = new SolidColorBrush(BorderColor(item, selected)),
             BorderThickness = new Thickness(selected ? 2 : 1),
@@ -188,7 +223,7 @@ public sealed partial class IconCanvas : UserControl
         var label = new TextBlock
         {
             Text = item.Name,
-            FontSize = _mode == IconCanvasMode.Compact ? 9 : 11,
+            FontSize = BlockFontSize,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             MaxLines = 2,
@@ -248,10 +283,11 @@ public sealed partial class IconCanvas : UserControl
         _dragStart = e.GetCurrentPoint(Root).Position;
         _dragging = false;
 
+        var (gw, gh) = BlockSize;
         var ghost = new Rectangle
         {
-            Width = CellWidth - 8,
-            Height = CellHeight - 8,
+            Width = gw,
+            Height = gh,
             Fill = new SolidColorBrush(Color.FromArgb(90, 0, 120, 212)),
             RadiusX = 8,
             RadiusY = 8,
@@ -301,8 +337,8 @@ public sealed partial class IconCanvas : UserControl
             {
                 _targetHighlight = new Rectangle
                 {
-                    Width = CellWidth - 6,
-                    Height = CellHeight - 6,
+                    Width = BlockSize.W - 2,
+                    Height = BlockSize.H - 2,
                     Stroke = new SolidColorBrush(Color.FromArgb(220, 0, 160, 255)),
                     StrokeThickness = 2,
                     StrokeDashArray = new DoubleCollection { 4, 3 },
@@ -313,8 +349,9 @@ public sealed partial class IconCanvas : UserControl
                 Root.Children.Add(_targetHighlight);
             }
 
-            Canvas.SetLeft(_targetHighlight, 8 + cell.Value.Col * CellWidth + 3);
-            Canvas.SetTop(_targetHighlight, 8 + cell.Value.Row * CellHeight + 3);
+            var (hx, hy) = BlockPosition(cell.Value.Col, cell.Value.Row);
+            Canvas.SetLeft(_targetHighlight, hx + 2);
+            Canvas.SetTop(_targetHighlight, hy + 2);
         }
         else if (_targetHighlight != null)
         {
@@ -408,6 +445,11 @@ public sealed partial class IconCanvas : UserControl
 
     private (int Col, int Row)? CellAt(double x, double y)
     {
+        if (RealGeometry is { } g)
+        {
+            return g.CellAt(x - 8, y - 8, GridColumns, GridRows);
+        }
+
         int col = (int)Math.Floor((x - 8) / CellWidth);
         int row = (int)Math.Floor((y - 8) / CellHeight);
         if (col < 0 || col >= GridColumns || row < 0 || row >= GridRows)
@@ -462,8 +504,8 @@ public sealed partial class IconCanvas : UserControl
         var editor = new TextBox
         {
             Text = name,
-            Width = CellWidth - 20,
-            FontSize = _mode == IconCanvasMode.Compact ? 9 : 11,
+            Width = BlockSize.W - 20,
+            FontSize = BlockFontSize,
             Margin = new Thickness(2, 0, 2, 2)
         };
         block.Child = editor;

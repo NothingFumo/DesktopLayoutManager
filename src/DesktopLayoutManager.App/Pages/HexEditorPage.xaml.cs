@@ -82,18 +82,38 @@ public sealed partial class HexEditorPage : Page
 
         UndoButton.IsEnabled = _editor.UndoCount > 0;
         UndoButton.Content = _editor.UndoCount > 0 ? $"撤销 (Ctrl+Z) ×{_editor.UndoCount}" : "撤销 (Ctrl+Z)";
-        InfoText.Text = $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条";
         GridBox.Text = _editor.Data.Grid?.Label.Replace("x", "x") ?? "";
         HexBox.Text = _editor.ToHex();
 
         HexCanvas.GridColumns = Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
         HexCanvas.GridRows = Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
+
+        // 与桌面一致：按当前 ListView 实时几何渲染 + 桌面缺失标记
+        Core.Services.LayoutGeometry? realGeometry = null;
+        HashSet<string> liveNames = [];
+        try
+        {
+            var live = AppServices.ListView.ReadIcons();
+            realGeometry = Core.Services.LayoutGeometryCalculator.FromIcons(live);
+            liveNames = live.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            // 读不到桌面时回退紧凑网格
+        }
+
+        HexCanvas.RealGeometry = realGeometry;
+        InfoText.Text = realGeometry != null
+            ? $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 已修改 {_dirtyIndices.Count} 条"
+            : $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条（桌面不可读，回退紧凑网格）";
         var items = new List<IconCanvasItem>(_editor.Data.Records.Count);
         foreach (var r in _editor.Data.Records)
         {
             var (col, row) = CoordOf(r.Index);
             var image = await _icons.GetIconAsync(r.Name);
-            items.Add(new IconCanvasItem(r.Name, col, row, image, IsDirty: _dirtyIndices.Contains(r.Index)));
+            bool missing = realGeometry != null && !liveNames.Contains(r.Name);
+            items.Add(new IconCanvasItem(r.Name, col, row, image,
+                IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index)));
         }
 
         HexCanvas.Rebuild(items);

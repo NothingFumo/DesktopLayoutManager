@@ -88,14 +88,22 @@ public sealed partial class HexEditorPage : Page
         HexCanvas.GridColumns = Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
         HexCanvas.GridRows = Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
 
-        // 与桌面一致：按当前 ListView 实时几何渲染 + 桌面缺失标记
+        // 与桌面一致：画布 = 桌面实况（图标按实时像素位置渲染），
+        // 二进制旧坐标与桌面不一致的条目用 OutOfSync 紫色标记
         Core.Services.LayoutGeometry? realGeometry = null;
-        HashSet<string> liveNames = [];
+        Dictionary<string, (int Col, int Row)> liveCells = [];
         try
         {
             var live = AppServices.ListView.ReadIcons();
             realGeometry = Core.Services.LayoutGeometryCalculator.FromIcons(live);
-            liveNames = live.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var icon in live)
+            {
+                var cell = realGeometry.CellAt(icon.X, icon.Y, 200, 200);
+                if (cell != null)
+                {
+                    liveCells[icon.Name] = cell.Value;
+                }
+            }
         }
         catch
         {
@@ -103,18 +111,38 @@ public sealed partial class HexEditorPage : Page
         }
 
         HexCanvas.RealGeometry = realGeometry;
-        InfoText.Text = realGeometry != null
-            ? $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 已修改 {_dirtyIndices.Count} 条"
-            : $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条（桌面不可读，回退紧凑网格）";
+        int syncCount = 0;
         var items = new List<IconCanvasItem>(_editor.Data.Records.Count);
         foreach (var r in _editor.Data.Records)
         {
             var (col, row) = CoordOf(r.Index);
             var image = await _icons.GetIconAsync(r.Name);
-            bool missing = realGeometry != null && !liveNames.Contains(r.Name);
-            items.Add(new IconCanvasItem(r.Name, col, row, image,
-                IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index)));
+            bool missing = realGeometry != null && !liveCells.ContainsKey(r.Name);
+            bool outOfSync = !missing && liveCells.TryGetValue(r.Name, out var liveCell)
+                             && (liveCell.Col != col || liveCell.Row != row);
+            if (!missing && !outOfSync)
+            {
+                syncCount++;
+            }
+
+            // 位置 = 桌面实况；二进制旧坐标不一致时紫色标记
+            var (placeCol, placeRow) = missing ? (col, row) : liveCells[r.Name];
+            items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
+                IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index), OutOfSync: outOfSync));
         }
+
+        int gridCols = realGeometry != null
+            ? (liveCells.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1)
+            : Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
+        int gridRows = realGeometry != null
+            ? (liveCells.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1)
+            : Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
+        HexCanvas.GridColumns = gridCols;
+        HexCanvas.GridRows = gridRows;
+
+        InfoText.Text = realGeometry != null
+            ? $"{_editor.Data.Records.Count} 条记录 · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 与桌面一致 {syncCount} 条 · 已修改 {_dirtyIndices.Count} 条"
+            : $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条（桌面不可读）";
 
         HexCanvas.Rebuild(items);
         HexCanvas.FitToView();

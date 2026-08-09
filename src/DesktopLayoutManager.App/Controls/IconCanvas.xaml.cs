@@ -22,7 +22,7 @@ public enum IconCanvasMode
 
 /// <summary>画布图标条目。</summary>
 public sealed record IconCanvasItem(string Name, int Column, int Row, ImageSource? Icon,
-    bool IsMissing = false, bool IsDirty = false);
+    bool IsMissing = false, bool IsDirty = false, bool OutOfSync = false);
 
 /// <summary>
 /// 共享图标画布（桌面原样操作）：
@@ -209,7 +209,12 @@ public sealed partial class IconCanvas : UserControl
             CornerRadius = new CornerRadius(8),
             Tag = item.Name
         };
-        ToolTipService.SetToolTip(block, item.IsMissing ? $"{item.Name}（桌面已缺失）" : item.Name);
+        string tip = item.IsMissing
+            ? $"{item.Name}（桌面已缺失）"
+            : item.OutOfSync
+                ? $"{item.Name}（二进制坐标与桌面不一致，拖到桌面位置对齐）"
+                : item.Name;
+        ToolTipService.SetToolTip(block, tip);
 
         var panel = new StackPanel { Spacing = 1 };
         var image = new Image
@@ -249,11 +254,19 @@ public sealed partial class IconCanvas : UserControl
             return Color.FromArgb(64, 0, 120, 212);
         }
 
-        return item.IsDirty
-            ? Color.FromArgb(48, 200, 130, 0)
-            : item.IsMissing
-                ? Color.FromArgb(40, 200, 60, 60)
-                : Color.FromArgb(24, 0, 120, 212);
+        if (item.IsDirty)
+        {
+            return Color.FromArgb(48, 200, 130, 0);
+        }
+
+        if (item.IsMissing)
+        {
+            return Color.FromArgb(40, 200, 60, 60);
+        }
+
+        return item.OutOfSync
+            ? Color.FromArgb(44, 140, 90, 210)
+            : Color.FromArgb(24, 0, 120, 212);
     }
 
     private static Color BorderColor(IconCanvasItem item, bool selected)
@@ -263,11 +276,19 @@ public sealed partial class IconCanvas : UserControl
             return Color.FromArgb(255, 0, 120, 212);
         }
 
-        return item.IsDirty
-            ? Color.FromArgb(220, 200, 130, 0)
-            : item.IsMissing
-                ? Color.FromArgb(200, 200, 60, 60)
-                : Color.FromArgb(140, 0, 120, 212);
+        if (item.IsDirty)
+        {
+            return Color.FromArgb(220, 200, 130, 0);
+        }
+
+        if (item.IsMissing)
+        {
+            return Color.FromArgb(200, 200, 60, 60);
+        }
+
+        return item.OutOfSync
+            ? Color.FromArgb(220, 140, 90, 210)
+            : Color.FromArgb(140, 0, 120, 212);
     }
 
     // ---------- 拖拽（手势期间零重建：按下不选中、不触发任何 Rebuild）----------

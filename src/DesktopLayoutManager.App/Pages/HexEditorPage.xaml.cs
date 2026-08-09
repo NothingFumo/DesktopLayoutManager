@@ -1,18 +1,32 @@
+using System.Collections.ObjectModel;
+using DesktopLayoutManager.App.Controls;
+using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.IconLayouts;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace DesktopLayoutManager.App.Pages;
 
 public sealed partial class HexEditorPage : Page
 {
+    private sealed record EditorRow(int Index, string Name, string ColumnText, string RowText);
+
+    private readonly IconImageService _icons;
+    private readonly ObservableCollection<EditorRow> _rows = [];
     private IconLayoutsEditor? _editor;
 
     public HexEditorPage()
     {
+    _icons = new IconImageService(DispatcherQueue);
         InitializeComponent();
+        RecordsList.ItemsSource = _rows;
+        HexCanvas.IconDropped += OnHexIconDropped;
+        HexCanvas.RenameRequested += OnHexRenameRequested;
+        SizeChanged += (_, _) => HexCanvas.FitToView();
     }
 
     private void Load_Click(object sender, RoutedEventArgs e)
@@ -20,10 +34,8 @@ public sealed partial class HexEditorPage : Page
         try
         {
             _editor = IconLayoutsEditor.FromRegistry(AppServices.ShellBag, AppServices.Backup);
-            RefreshRecords();
-            InfoText.Text = $"{_editor.Data.Records.Count} 条记录 · {_editor.Data.Coordinates.Count} 条坐标 · 网格 {_editor.Data.Grid?.Label ?? "?"}";
-            GridBox.Text = _editor.Data.Grid?.Label.Replace("x", "x") ?? "";
-            HexBox.Text = _editor.ToHex();
+            _editor.ClearUndo();
+            RefreshAll();
         }
         catch (Exception ex)
         {
@@ -31,28 +43,151 @@ public sealed partial class HexEditorPage : Page
         }
     }
 
-    private void RefreshRecords()
+    private async void RefreshAll()
     {
         if (_editor == null)
         {
             return;
         }
 
+        UndoButton.IsEnabled = _editor.UndoCount > 0;
+        UndoButton.Content = _editor.UndoCount > 0 ? $"撤销 (Ctrl+Z) ×{_editor.UndoCount}" : "撤销 (Ctrl+Z)";
+
         int rows = Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
         var coords = _editor.Data.Coordinates.ToDictionary(c => c.Index);
-        RecordsList.ItemsSource = _editor.Data.Records.Select(r =>
+
+        _rows.Clear();
+        foreach (var r in _editor.Data.Records)
         {
             coords.TryGetValue(r.Index, out var c);
-            return new
-            {
-                r.Index,
-                r.Name,
-                Suffix = r.Suffix.Trim(),
-                ColumnText = c.Index == r.Index ? ((int)Math.Round(c.X)).ToString() : "—",
-                RowText = c.Index == r.Index ? c.RowOf(rows).ToString() : "—"
-            };
-        }).ToList();
+            _rows.Add(new EditorRow(r.Index, r.Name,
+                c.Index == r.Index ? ((int)Math.Round(c.X)).ToString() : "—",
+                c.Index == r.Index ? c.RowOf(rows).ToString() : "—"));
+        }
+
+        InfoText.Text = $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"}";
+        GridBox.Text = _editor.Data.Grid?.Label.Replace("x", "x") ?? "";
+        HexBox.Text = _editor.ToHex();
+
+        // 画布
+        HexCanvas.GridColumns = Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
+        HexCanvas.GridRows = Math.Max(rows, 1);
+        var items = new List<IconCanvasItem>(_editor.Data.Records.Count);
+        foreach (var r in _editor.Data.Records)
+        {
+            coords.TryGetValue(r.Index, out var c);
+            var image = await _icons.GetIconAsync(r.Name);
+            items.Add(new IconCanvasItem(r.Name,
+                c.Index == r.Index ? (int)Math.Round(c.X) : 0,
+                c.Index == r.Index ? c.RowOf(rows) : 0,
+                image));
+        }
+
+        HexCanvas.Rebuild(items);
+        HexCanvas.FitToView();
     }
+
+    // ---------- 画布拖拽/改名 ----------
+
+    private void OnHexIconDropped(string name, int col, int row)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            int index = _editor.Data.Records.ToList().FindIndex(r => r.Name == name);
+            if (index >= 0)
+            {
+                AfterOp(_editor.SetCoordinate(index, col, row).Summary);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"设坐标失败：{ex.Message}", true);
+        }
+    }
+
+    private void OnHexRenameRequested(string oldName, string newName)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            int index = _editor.Data.Records.ToList().FindIndex(r => r.Name == oldName);
+            if (index >= 0)
+            {
+                AfterOp(_editor.RenameRecord(index, newName).Summary);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"改名失败：{ex.Message}", true);
+        }
+    }
+
+    // ---------- 排序拖拽 ----------
+
+    private void RecordsList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        if (_editor == null || args.Items.FirstOrDefault() is not EditorRow moved)
+        {
+            return;
+        }
+
+        try
+        {
+            int newIndex = _rows.IndexOf(moved);
+            int oldIndex = moved.Index;
+            if (oldIndex != newIndex)
+            {
+                AfterOp(_editor.MoveRecord(oldIndex, newIndex).Summary);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"移动失败：{ex.Message}", true);
+            RefreshAll();
+        }
+    }
+
+    // ---------- 撤销 ----------
+
+    private void Page_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control);
+        bool ctrl = state.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && e.Key == VirtualKey.Z)
+        {
+            Undo_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private void Undo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null || _editor.UndoCount == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = _editor.Undo();
+            AfterOp(result.Summary);
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"撤销失败：{ex.Message}", true);
+        }
+    }
+
+    // ---------- 按钮操作 ----------
 
     private int GetIndex()
     {
@@ -69,8 +204,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             RequireEditor();
-            var result = _editor!.RenameRecord(GetIndex(), NameBox.Text.Trim());
-            AfterOp(result.Summary);
+            AfterOp(_editor!.RenameRecord(GetIndex(), NameBox.Text.Trim()).Summary);
         }
         catch (Exception ex)
         {
@@ -83,8 +217,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             RequireEditor();
-            var result = _editor!.SetCoordinate(GetIndex(), int.Parse(ColBox.Text), int.Parse(RowBox.Text));
-            AfterOp(result.Summary);
+            AfterOp(_editor!.SetCoordinate(GetIndex(), int.Parse(ColBox.Text), int.Parse(RowBox.Text)).Summary);
         }
         catch (Exception ex)
         {
@@ -98,10 +231,9 @@ public sealed partial class HexEditorPage : Page
         {
             RequireEditor();
             var name = string.IsNullOrWhiteSpace(NameBox.Text) ? $"新图标{DateTime.Now:HHmmss}.lnk" : NameBox.Text.Trim();
-            var result = _editor!.AddRecord(name, IconKind.Item,
+            AfterOp(_editor!.AddRecord(name, IconKind.Item,
                 int.TryParse(ColBox.Text, out int col) ? col : 0,
-                int.TryParse(RowBox.Text, out int row) ? row : 0);
-            AfterOp(result.Summary);
+                int.TryParse(RowBox.Text, out int row) ? row : 0).Summary);
         }
         catch (Exception ex)
         {
@@ -114,8 +246,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             RequireEditor();
-            var result = _editor!.RemoveRecord(GetIndex());
-            AfterOp(result.Summary);
+            AfterOp(_editor!.RemoveRecord(GetIndex()).Summary);
         }
         catch (Exception ex)
         {
@@ -129,8 +260,7 @@ public sealed partial class HexEditorPage : Page
         {
             RequireEditor();
             var parts = GridBox.Text.Split('x');
-            var result = _editor!.SetGrid(int.Parse(parts[0]), int.Parse(parts[1]));
-            AfterOp(result.Summary);
+            AfterOp(_editor!.SetGrid(int.Parse(parts[0]), int.Parse(parts[1])).Summary);
         }
         catch (Exception ex)
         {
@@ -143,8 +273,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             RequireEditor();
-            var result = _editor!.EditRaw(HexBox.Text);
-            AfterOp(result.Summary);
+            AfterOp(_editor!.EditRaw(HexBox.Text).Summary);
         }
         catch (Exception ex)
         {
@@ -195,8 +324,7 @@ public sealed partial class HexEditorPage : Page
 
     private void AfterOp(string summary)
     {
-        RefreshRecords();
-        HexBox.Text = _editor!.ToHex();
+        RefreshAll();
         ShowStatus(summary);
     }
 

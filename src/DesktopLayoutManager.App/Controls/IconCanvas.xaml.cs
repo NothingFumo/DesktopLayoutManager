@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 
@@ -43,6 +44,8 @@ public sealed partial class IconCanvas : UserControl
     private Rectangle? _ghost;
     private Rectangle? _targetHighlight;
     private string? _dragName;
+    private Point _dragStart;
+    private bool _dragging;
     private double _zoomFactor = 1.0;
     private IconCanvasMode _mode = IconCanvasMode.Normal;
 
@@ -232,51 +235,61 @@ public sealed partial class IconCanvas : UserControl
                 : Color.FromArgb(140, 0, 120, 212);
     }
 
-    // ---------- 拖拽 ----------
+    // ---------- 拖拽（手势期间零重建：按下不选中、不触发任何 Rebuild）----------
 
     private void Block_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is not Border block)
+        if (sender is not Border block || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false)
         {
             return;
         }
 
-        string name = block.Tag as string ?? "";
-        Select(name);
+        _dragName = block.Tag as string;
+        _dragStart = e.GetCurrentPoint(Root).Position;
+        _dragging = false;
 
-        // 左键拖拽（右键保留系统菜单）
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        var ghost = new Rectangle
         {
-            _dragName = name;
-            var point = e.GetCurrentPoint(Root).Position;
-            var ghost = new Rectangle
-            {
-                Width = CellWidth - 8,
-                Height = CellHeight - 8,
-                Fill = new SolidColorBrush(Color.FromArgb(90, 0, 120, 212)),
-                RadiusX = 8,
-                RadiusY = 8,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(ghost, point.X - ghost.Width / 2);
-            Canvas.SetTop(ghost, point.Y - ghost.Height / 2);
-            Root.Children.Add(ghost);
-            _ghost = ghost;
-            block.CapturePointer(e.Pointer);
-        }
+            Width = CellWidth - 8,
+            Height = CellHeight - 8,
+            Fill = new SolidColorBrush(Color.FromArgb(90, 0, 120, 212)),
+            RadiusX = 8,
+            RadiusY = 8,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed
+        };
+        Canvas.SetLeft(ghost, _dragStart.X - ghost.Width / 2);
+        Canvas.SetTop(ghost, _dragStart.Y - ghost.Height / 2);
+        Root.Children.Add(ghost);
+        _ghost = ghost;
 
+        block.CapturePointer(e.Pointer);
         Focus(FocusState.Programmatic);
         e.Handled = true;
     }
 
     private void Block_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_ghost == null)
+        if (_ghost == null || _dragName == null)
         {
             return;
         }
 
         var point = e.GetCurrentPoint(Root).Position;
+
+        // 超过阈值才进入拖拽（幽灵显示 + 目标高亮），否则视为点击
+        double distance = Math.Sqrt(Math.Pow(point.X - _dragStart.X, 2) + Math.Pow(point.Y - _dragStart.Y, 2));
+        if (!_dragging)
+        {
+            if (distance < 8)
+            {
+                return;
+            }
+
+            _dragging = true;
+            _ghost.Visibility = Visibility.Visible;
+        }
+
         Canvas.SetLeft(_ghost, point.X - _ghost.Width / 2);
         Canvas.SetTop(_ghost, point.Y - _ghost.Height / 2);
 
@@ -338,21 +351,30 @@ public sealed partial class IconCanvas : UserControl
 
     private void Block_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (_ghost != null && _dragName != null)
+        if (_dragName != null)
         {
-            var point = e.GetCurrentPoint(Root).Position;
-            var cell = CellAt(point.X, point.Y);
-            if (cell != null)
+            if (_dragging)
             {
-                bool alt = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu);
-                if (alt)
+                // 拖拽：移动/交换
+                var point = e.GetCurrentPoint(Root).Position;
+                var cell = CellAt(point.X, point.Y);
+                if (cell != null)
                 {
-                    IconSwapRequested?.Invoke(_dragName, cell.Value.Col, cell.Value.Row);
+                    bool alt = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu);
+                    if (alt)
+                    {
+                        IconSwapRequested?.Invoke(_dragName, cell.Value.Col, cell.Value.Row);
+                    }
+                    else
+                    {
+                        IconDropped?.Invoke(_dragName, cell.Value.Col, cell.Value.Row);
+                    }
                 }
-                else
-                {
-                    IconDropped?.Invoke(_dragName, cell.Value.Col, cell.Value.Row);
-                }
+            }
+            else
+            {
+                // 点击：选中（此时手势已结束，Rebuild 安全）
+                Select(_dragName);
             }
         }
 
@@ -381,6 +403,7 @@ public sealed partial class IconCanvas : UserControl
         _ghost = null;
         _targetHighlight = null;
         _dragName = null;
+        _dragging = false;
     }
 
     private (int Col, int Row)? CellAt(double x, double y)

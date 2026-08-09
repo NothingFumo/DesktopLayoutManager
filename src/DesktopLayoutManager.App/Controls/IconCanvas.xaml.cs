@@ -27,8 +27,9 @@ public sealed record IconCanvasItem(string Name, int Column, int Row, ImageSourc
 /// <summary>
 /// 共享图标画布（桌面原样操作）：
 /// 拖拽移动（目标格高亮 + 幽灵跟随 + 边界自动滚动）、Alt+拖拽交换（IconSwapRequested）、
-/// 点击选择 + 方向键微调（NudgeRequested，Shift ×10）、双击行内改名、
-/// 常规/紧凑显示模式、Ctrl+滚轮缩放、Fit 适配、DirtyMarking 橙色高亮。
+/// 点击选择、双击行内改名、拖拽仿 Windows 桌面（图标本体半透明跟手 + 边界自动滚动，
+/// 松开吸附目标格，Alt+拖拽交换）、常规/紧凑显示模式、Ctrl+滚轮缩放、Fit 适配、
+/// DirtyMarking 橙色高亮与桌面差异紫色标记。
 /// </summary>
 public sealed partial class IconCanvas : UserControl
 {
@@ -42,8 +43,7 @@ public sealed partial class IconCanvas : UserControl
     private const double EdgeScrollStep = 28;
 
     private IReadOnlyList<IconCanvasItem>? _items;
-    private Rectangle? _ghost;
-    private Rectangle? _targetHighlight;
+    private Border? _dragBlock;
     private string? _dragName;
     private Point _dragStart;
     private bool _dragging;
@@ -56,9 +56,6 @@ public sealed partial class IconCanvas : UserControl
     /// <summary>Alt+拖拽交换完成：图标名 + 目标格（列/行）。</summary>
     public event Action<string, int, int>? IconSwapRequested;
 
-    /// <summary>方向键微调：图标名 + 列/行位移。</summary>
-    public event Action<string, int, int>? NudgeRequested;
-
     /// <summary>选中变化：图标名（取消为 null）。</summary>
     public event Action<string?>? SelectionChanged;
 
@@ -68,8 +65,6 @@ public sealed partial class IconCanvas : UserControl
     public IconCanvas()
     {
         InitializeComponent();
-        IsTabStop = true;
-        KeyDown += OnCanvasKeyDown;
     }
 
     public int GridColumns { get; set; } = 1;
@@ -150,8 +145,7 @@ public sealed partial class IconCanvas : UserControl
     {
         _items = items;
         Root.Children.Clear();
-        _ghost = null;
-        _targetHighlight = null;
+        _dragBlock = null;
 
         double contentW = UseRealGeometry
             ? 8 + GridColumns * Math.Max(RealGeometry!.CellWidth, 1) + 16
@@ -291,7 +285,7 @@ public sealed partial class IconCanvas : UserControl
             : Color.FromArgb(140, 0, 120, 212);
     }
 
-    // ---------- 拖拽（手势期间零重建：按下不选中、不触发任何 Rebuild）----------
+    // ---------- 拖拽（仿 Windows 桌面：图标本体半透明跟手，松开吸附目标格）----------
 
     private void Block_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -303,39 +297,23 @@ public sealed partial class IconCanvas : UserControl
         _dragName = block.Tag as string;
         _dragStart = e.GetCurrentPoint(Root).Position;
         _dragging = false;
-
-        var (gw, gh) = BlockSize;
-        var ghost = new Rectangle
-        {
-            Width = gw,
-            Height = gh,
-            Fill = new SolidColorBrush(Color.FromArgb(90, 0, 120, 212)),
-            RadiusX = 8,
-            RadiusY = 8,
-            IsHitTestVisible = false,
-            Visibility = Visibility.Collapsed
-        };
-        Canvas.SetLeft(ghost, _dragStart.X - ghost.Width / 2);
-        Canvas.SetTop(ghost, _dragStart.Y - ghost.Height / 2);
-        Root.Children.Add(ghost);
-        _ghost = ghost;
+        _dragBlock = block;
 
         block.CapturePointer(e.Pointer);
-        Focus(FocusState.Programmatic);
         e.Handled = true;
     }
 
     private void Block_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_ghost == null || _dragName == null)
+        if (_dragBlock == null || _dragName == null)
         {
             return;
         }
 
         var point = e.GetCurrentPoint(Root).Position;
-
-        // 超过阈值才进入拖拽（幽灵显示 + 目标高亮），否则视为点击
         double distance = Math.Sqrt(Math.Pow(point.X - _dragStart.X, 2) + Math.Pow(point.Y - _dragStart.Y, 2));
+
+        // 超过阈值进入拖拽：图标本体半透明并跟随指针（Windows 桌面效果）
         if (!_dragging)
         {
             if (distance < 8)
@@ -344,43 +322,14 @@ public sealed partial class IconCanvas : UserControl
             }
 
             _dragging = true;
-            _ghost.Visibility = Visibility.Visible;
+            _dragBlock.Opacity = 0.55;
+            Canvas.SetZIndex(_dragBlock, 100);
         }
 
-        Canvas.SetLeft(_ghost, point.X - _ghost.Width / 2);
-        Canvas.SetTop(_ghost, point.Y - _ghost.Height / 2);
+        Canvas.SetLeft(_dragBlock, point.X - _dragBlock.Width / 2);
+        Canvas.SetTop(_dragBlock, point.Y - _dragBlock.Height / 2);
 
-        // 目标格高亮
-        var cell = CellAt(point.X, point.Y);
-        if (cell != null)
-        {
-            if (_targetHighlight == null)
-            {
-                _targetHighlight = new Rectangle
-                {
-                    Width = BlockSize.W - 2,
-                    Height = BlockSize.H - 2,
-                    Stroke = new SolidColorBrush(Color.FromArgb(220, 0, 160, 255)),
-                    StrokeThickness = 2,
-                    StrokeDashArray = new DoubleCollection { 4, 3 },
-                    RadiusX = 6,
-                    RadiusY = 6,
-                    IsHitTestVisible = false
-                };
-                Root.Children.Add(_targetHighlight);
-            }
-
-            var (hx, hy) = BlockPosition(cell.Value.Col, cell.Value.Row);
-            Canvas.SetLeft(_targetHighlight, hx + 2);
-            Canvas.SetTop(_targetHighlight, hy + 2);
-        }
-        else if (_targetHighlight != null)
-        {
-            Root.Children.Remove(_targetHighlight);
-            _targetHighlight = null;
-        }
-
-        // 边界自动滚动
+        // 边界自动滚动（仿 Windows 桌面边缘滚动）
         var viewPos = e.GetCurrentPoint(Scroller).Position;
         double offsetX = Scroller.HorizontalOffset, offsetY = Scroller.VerticalOffset;
         if (viewPos.X < EdgeScrollMargin)
@@ -413,7 +362,7 @@ public sealed partial class IconCanvas : UserControl
         {
             if (_dragging)
             {
-                // 拖拽：移动/交换
+                // 拖拽：松开吸附目标格（未命中格则页面刷新后回原位）
                 var point = e.GetCurrentPoint(Root).Position;
                 var cell = CellAt(point.X, point.Y);
                 if (cell != null)
@@ -448,18 +397,13 @@ public sealed partial class IconCanvas : UserControl
             block.ReleasePointerCaptures();
         }
 
-        if (_ghost != null)
+        if (_dragBlock != null)
         {
-            Root.Children.Remove(_ghost);
+            _dragBlock.Opacity = 1.0;
+            Canvas.SetZIndex(_dragBlock, 0);
         }
 
-        if (_targetHighlight != null)
-        {
-            Root.Children.Remove(_targetHighlight);
-        }
-
-        _ghost = null;
-        _targetHighlight = null;
+        _dragBlock = null;
         _dragName = null;
         _dragging = false;
     }
@@ -481,37 +425,9 @@ public sealed partial class IconCanvas : UserControl
         return (col, row);
     }
 
-    // ---------- 选择与键盘微调 ----------
+    // ---------- 选择 ----------
 
     private void Select(string name) => SelectItem(name);
-
-    private void OnCanvasKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (SelectedName == null)
-        {
-            return;
-        }
-
-        (int dx, int dy) = e.Key switch
-        {
-            VirtualKey.Left => (-1, 0),
-            VirtualKey.Right => (1, 0),
-            VirtualKey.Up => (0, -1),
-            VirtualKey.Down => (0, 1),
-            _ => (0, 0)
-        };
-
-        if (dx == 0 && dy == 0)
-        {
-            return;
-        }
-
-        bool shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        int steps = shift ? 10 : 1;
-        NudgeRequested?.Invoke(SelectedName, dx * steps, dy * steps);
-        e.Handled = true;
-    }
 
     // ---------- 行内改名 ----------
 

@@ -27,7 +27,6 @@
             <TextBox x:Name="ColBox" Width="50" PlaceholderText="列"/>
             <TextBox x:Name="RowBox" Width="50" PlaceholderText="行"/>
             <Button Content="改名" Click="Rename_Click"/>
-            <Button Content="设坐标" Click="SetCoord_Click"/>
             <Button Content="添加" Click="Add_Click"/>
             <Button Content="删除" Click="Remove_Click"/>
             <TextBox x:Name="GridBox" Width="90" PlaceholderText="网格 列x行"/>

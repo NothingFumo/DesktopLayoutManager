@@ -32,7 +32,6 @@ public sealed partial class HexEditorPage : Page
         _icons = new IconImageService(DispatcherQueue);
         HexCanvas.IconDropped += OnIconDropped;
         HexCanvas.IconSwapRequested += OnIconSwapRequested;
-        HexCanvas.NudgeRequested += OnNudgeRequested;
         HexCanvas.RenameRequested += OnRenameRequested;
         SizeChanged += (_, _) => HexCanvas.FitToView();
     }
@@ -175,39 +174,6 @@ public sealed partial class HexEditorPage : Page
         catch (Exception ex)
         {
             ShowStatus($"交换失败：{ex.Message}", true);
-        }
-    }
-
-    private void OnNudgeRequested(string name, int dx, int dy)
-    {
-        if (_editor == null)
-        {
-            return;
-        }
-
-        try
-        {
-            int index = FindIndexByName(name);
-            if (index < 0)
-            {
-                return;
-            }
-
-            var (col, row) = CoordOf(index);
-            int newCol = Math.Clamp(col + dx, 0, Math.Max(HexCanvas.GridColumns - 1, 0));
-            int newRow = Math.Clamp(row + dy, 0, Math.Max(HexCanvas.GridRows - 1, 0));
-            if (newCol == col && newRow == row)
-            {
-                return;
-            }
-
-            var result = _editor.SetCoordinate(index, newCol, newRow);
-            RecordOp("坐标", index);
-            AfterOp(result.Summary);
-        }
-        catch (Exception ex)
-        {
-            ShowStatus($"微调失败：{ex.Message}", true);
         }
     }
 
@@ -398,22 +364,6 @@ public sealed partial class HexEditorPage : Page
         catch (Exception ex)
         {
             ShowStatus($"改名失败：{ex.Message}", true);
-        }
-    }
-
-    private void SetCoord_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            RequireEditor();
-            int index = GetIndex();
-            var result = _editor!.SetCoordinate(index, int.Parse(ColBox.Text), int.Parse(RowBox.Text));
-            RecordOp("坐标", index);
-            AfterOp(result.Summary);
-        }
-        catch (Exception ex)
-        {
-            ShowStatus($"设坐标失败：{ex.Message}", true);
         }
     }
 

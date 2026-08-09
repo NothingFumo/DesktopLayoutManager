@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="assets\IconLayouts.bin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\DesktopLayoutManager.Core\DesktopLayoutManager.Core.csproj" />
   </ItemGroup>
 

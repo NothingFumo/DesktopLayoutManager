@@ -13,34 +13,70 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
             <Button Content="载入当前 IconLayouts" Click="Load_Click"/>
             <Button x:Name="UndoButton" Content="撤销 (Ctrl+Z)" Click="Undo_Click" IsEnabled="False"/>
+            <ToggleButton x:Name="PanelToggle" Content="记录面板" IsChecked="True" Click="PanelToggle_Click"/>
             <TextBlock x:Name="InfoText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="360"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <ListView x:Name="RecordsList" Grid.Column="0" SelectionMode="None"
-                      CanReorderItems="True" AllowDrop="True"
-                      DragItemsCompleted="RecordsList_DragItemsCompleted">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <TextBlock Text="{Binding Index}" Width="36" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Text="{Binding Name}" Width="180" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding ColumnText}" Width="56" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Text="{Binding RowText}" Width="56" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+            <!-- 画布主导 -->
+            <controls:IconCanvas x:Name="HexCanvas" Grid.Column="0" Mode="Compact"/>
 
-            <controls:IconCanvas x:Name="HexCanvas"/>
+            <!-- 可折叠记录面板：记录 / 字节 双页 -->
+            <Border Grid.Column="1" Width="420" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TabView x:Name="PanelTabs" Grid.Row="0" IsAddTabButtonVisible="False"
+                             TabWidthMode="Compact">
+                        <TabViewItem Header="记录">
+                            <Grid RowSpacing="6">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <TextBox x:Name="SearchBox" Grid.Row="0" PlaceholderText="搜索图标名称…"
+                                         TextChanged="SearchBox_TextChanged"/>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="0,4">
+                                    <RadioButton x:Name="FilterAll" Content="全部" GroupName="Filter" IsChecked="True" Checked="Filter_Changed"/>
+                                    <RadioButton x:Name="FilterFolder" Content="文件夹" GroupName="Filter" Checked="Filter_Changed"/>
+                                    <RadioButton x:Name="FilterSpecial" Content="特殊项" GroupName="Filter" Checked="Filter_Changed"/>
+                                    <RadioButton x:Name="FilterDirty" Content="已修改" GroupName="Filter" Checked="Filter_Changed"/>
+                                </StackPanel>
+                                <ListView x:Name="RecordsList" Grid.Row="2" SelectionMode="Single"
+                                          CanReorderItems="True" AllowDrop="True"
+                                          SelectionChanged="RecordsList_SelectionChanged"
+                                          DragItemsCompleted="RecordsList_DragItemsCompleted">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Image Source="{Binding Icon}" Width="24" Height="24"/>
+                                                <TextBlock Text="{Binding Name}" Width="200" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding ColumnText}" Width="44" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <TextBlock Text="{Binding RowText}" Width="44" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </Grid>
+                        </TabViewItem>
+                        <TabViewItem Header="字节">
+                            <controls:StructuredHexViewer x:Name="HexViewer"/>
+                        </TabViewItem>
+                    </TabView>
+                </Grid>
+            </Border>
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
@@ -57,7 +93,7 @@
         <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
             <TextBox x:Name="GridBox" Width="90" PlaceholderText="网格 列x行"/>
             <Button Content="应用网格" Click="SetGrid_Click"/>
-            <TextBox x:Name="HexBox" Width="420" FontFamily="Consolas" PlaceholderText="原始十六进制（空格忽略）"/>
+            <TextBox x:Name="HexBox" Width="380" FontFamily="Consolas" PlaceholderText="原始十六进制（空格忽略）"/>
             <Button Content="应用原始编辑" Click="EditRaw_Click"/>
         </StackPanel>
 
@@ -65,5 +101,21 @@
             <Button Content="写回注册表（自动备份）" Click="Write_Click"/>
             <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorSuccessBrush}"/>
         </StackPanel>
+
+        <!-- 空状态卡片 -->
+        <Border x:Name="EmptyState" Grid.Row="1" Grid.RowSpan="4" Background="{ThemeResource LayerFillColorDefaultBrush}"
+                CornerRadius="12">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="420">
+                <FontIcon Glyph="&#xE943;" FontSize="48" HorizontalAlignment="Center"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Text="IconLayouts 字节编辑" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
+                <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           HorizontalAlignment="Center" TextAlignment="Center">
+                    载入注册表中的 IconLayouts 后，您可以：拖拽图标调整位置（Alt+拖拽交换）、
+                    双击改名、方向键微调（Shift ×10）、拖行重排顺序，并实时查看字节。
+                </TextBlock>
+                <Button Content="载入当前 IconLayouts" HorizontalAlignment="Center" Click="Load_Click"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </Page>

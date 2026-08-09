@@ -7,7 +7,12 @@ namespace DesktopLayoutManager.Core.Services;
 /// </summary>
 public static class NameNormalizer
 {
-    private const int MaxExtensionLength = 6;
+    /// <summary>可忽略的扩展名白名单（版本号如 "9.3" 不是扩展名，必须保留）。</summary>
+    private static readonly HashSet<string> KnownExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "lnk", "url", "exe", "md", "docx", "txt", "zip", "rar", "7z", "png", "jpg", "jpeg",
+        "gif", "pdf", "xlsx", "pptx", "doc", "xls", "ppt", "mp3", "mp4", "bat", "cmd", "json", "csv"
+    };
 
     /// <summary>CLSID 路径 → 桌面显示名（系统图标本地化名称）。</summary>
     private static readonly Dictionary<string, string> ClsidDisplayNames = new(StringComparer.OrdinalIgnoreCase)
@@ -37,8 +42,9 @@ public static class NameNormalizer
             return name;
         }
 
+        // 仅白名单扩展名可忽略（"IDA Professional 9.3" 的 ".3" 必须保留）
         var ext = name[(dot + 1)..];
-        if (ext.Length <= MaxExtensionLength && ext.All(char.IsLetterOrDigit))
+        if (KnownExtensions.Contains(ext))
         {
             return name[..dot];
         }

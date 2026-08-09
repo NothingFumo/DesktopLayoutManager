@@ -50,4 +50,12 @@ public class NameNormalizerTests
         Assert.False(NameNormalizer.Matches("Steam.lnk", "Steam 2.lnk"));
         Assert.False(NameNormalizer.Matches("a.lnk", "b.lnk"));
     }
+
+    [Fact]
+    public void 版本号小数点不被当扩展名()
+    {
+        // IDA Professional 9.3：.3 是版本号不是扩展名
+        Assert.Equal("IDA Professional 9.3", NameNormalizer.Normalize("IDA Professional 9.3"));
+        Assert.True(NameNormalizer.Matches("IDA Professional 9.3.lnk", "IDA Professional 9.3"));
+    }
 }

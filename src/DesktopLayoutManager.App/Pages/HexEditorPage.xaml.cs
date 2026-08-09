@@ -130,7 +130,8 @@ public sealed partial class HexEditorPage : Page
             // 位置 = 桌面实况；二进制旧坐标不一致时紫色标记
             var (placeCol, placeRow) = missing ? (col, row) : liveCells[key];
             items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
-                IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index), OutOfSync: outOfSync));
+                IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index), OutOfSync: outOfSync,
+                DisplayName: NameNormalizer.Normalize(r.Name)));
         }
 
         int gridCols = realGeometry != null
@@ -149,6 +150,7 @@ public sealed partial class HexEditorPage : Page
 
         HexCanvas.Rebuild(items);
         HexCanvas.ZoomFactor = 1.0; // 编辑页默认 1:1，滚动查看，Ctrl+滚轮缩放
+
     }
 
     // ---------- 画布事件 ----------

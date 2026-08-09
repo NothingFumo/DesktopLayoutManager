@@ -55,7 +55,7 @@ public sealed class IconImageService
         uint cbFileInfo, uint uFlags);
 
     [DllImport("shell32.dll")]
-    private static extern int SHGetStockIconInfo(uint siid, uint uFlags, out ShstockiconInfo psii);
+    private static extern int SHGetStockIconInfo(uint siid, uint uFlags, ref ShstockiconInfo psii);
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
@@ -160,14 +160,23 @@ public sealed class IconImageService
     {
         if (StockIconIds.TryGetValue(name, out uint stockId))
         {
-            var info = new ShstockiconInfo { cbSize = (uint)Marshal.SizeOf<ShstockiconInfo>() };
-            return SHGetStockIconInfo(stockId, ShgsiIcon | ShgsiLargeIcon, out info) == 0 ? info.hIcon : IntPtr.Zero;
+            var info = new ShstockiconInfo
+            {
+                cbSize = (uint)Marshal.SizeOf<ShstockiconInfo>(),
+                szPath = "" // 避免 null 字符串封送导致 E_INVALIDARG
+            };
+            return SHGetStockIconInfo(stockId, ShgsiIcon | ShgsiLargeIcon, ref info) == 0 ? info.hIcon : IntPtr.Zero;
         }
 
-        // 名称 → 桌面完整路径（快照名是 ListView 显示名，无扩展名；补 .lnk/.url 候选）
+        // 名称 → 桌面完整路径（图标可能位于用户桌面或公共桌面；补 .lnk/.url 候选）
         var fi = new Shfileinfo();
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        string[] candidates = [Path.Combine(desktop, name), Path.Combine(desktop, name + ".lnk"), Path.Combine(desktop, name + ".url")];
+        string common = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+        string[] candidates =
+        [
+            Path.Combine(desktop, name), Path.Combine(desktop, name + ".lnk"), Path.Combine(desktop, name + ".url"),
+            Path.Combine(common, name), Path.Combine(common, name + ".lnk"), Path.Combine(common, name + ".url")
+        ];
         foreach (var candidate in candidates)
         {
             IntPtr result = SHGetFileInfo(candidate, 0, out fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiIcon | ShgfiLargeIcon);

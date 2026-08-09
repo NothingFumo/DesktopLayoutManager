@@ -20,9 +20,9 @@ public enum IconCanvasMode
     Compact
 }
 
-/// <summary>画布图标条目。</summary>
+/// <summary>画布图标条目（DisplayName 用于显示，默认取 Name）。</summary>
 public sealed record IconCanvasItem(string Name, int Column, int Row, ImageSource? Icon,
-    bool IsMissing = false, bool IsDirty = false, bool OutOfSync = false);
+    bool IsMissing = false, bool IsDirty = false, bool OutOfSync = false, string? DisplayName = null);
 
 /// <summary>
 /// 共享图标画布（桌面原样操作）：
@@ -210,7 +210,10 @@ public sealed partial class IconCanvas : UserControl
                 : item.Name;
         ToolTipService.SetToolTip(block, tip);
 
-        var panel = new StackPanel { Spacing = 1 };
+        // 桌面样式：图标居中，名字底部（Grid 双行，图标行垂直居中）
+        var panel = new Grid();
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var image = new Image
         {
             Width = IconSize,
@@ -221,14 +224,17 @@ public sealed partial class IconCanvas : UserControl
         };
         var label = new TextBlock
         {
-            Text = item.Name,
+            Text = item.DisplayName ?? item.Name,
             FontSize = BlockFontSize,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             MaxLines = 2,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(2, 0, 2, 2)
+            Margin = new Thickness(2, 0, 2, 2),
+            VerticalAlignment = VerticalAlignment.Bottom
         };
+        Grid.SetRow(image, 0);
+        Grid.SetRow(label, 1);
         panel.Children.Add(image);
         panel.Children.Add(label);
         block.Child = panel;

@@ -26,6 +26,12 @@ public sealed partial class HexEditorPage : Page
     private readonly HashSet<int> _dirtyIndices = [];
     private readonly Stack<string> _opKinds = [];
 
+    // 编辑目标：记录索引 → 目标网格位置（初始 = 桌面实况，应用时按此写桌面 → 0 编辑幂等）
+    private readonly Dictionary<int, (int Col, int Row)> _targets = [];
+
+    // 桌面实时实况：名称(归一化) → 当前网格位置
+    private readonly Dictionary<string, (int Col, int Row)> _liveCells = [];
+
     public HexEditorPage()
     {
         InitializeComponent();
@@ -48,6 +54,14 @@ public sealed partial class HexEditorPage : Page
             _dirtyIndices.Clear();
             _originalRecords = _editor.Data.Records
                 .Select(r => (r.Name, CoordOf(r.Index).Col, CoordOf(r.Index).Row)).ToArray();
+            RefreshLiveCells();
+            _targets.Clear();
+            foreach (var r in _editor.Data.Records)
+            {
+                // 初始目标 = 桌面实况位置（缺失项用二进制坐标）
+                string k = NameNormalizer.Normalize(r.Name);
+                _targets[r.Index] = _liveCells.TryGetValue(k, out var lc) ? lc : CoordOf(r.Index);
+            }
             EmptyState.Visibility = Visibility.Collapsed;
             HexBox.Text = _editor.ToHex();
             ApplyButton.IsEnabled = true;
@@ -74,6 +88,31 @@ public sealed partial class HexEditorPage : Page
         return (0, 0);
     }
 
+    /// <summary>刷新桌面实况（名称→网格位置 + 几何）。</summary>
+    private void RefreshLiveCells()
+    {
+        _liveCells.Clear();
+        try
+        {
+            var live = AppServices.ListView.ReadIcons();
+            var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(live);
+            foreach (var icon in live)
+            {
+                var cell = geometry.CellAt(icon.X, icon.Y, 200, 200);
+                if (cell != null)
+                {
+                    _liveCells[NameNormalizer.Normalize(icon.Name)] = cell.Value;
+                }
+            }
+
+            HexCanvas.RealGeometry = geometry;
+        }
+        catch
+        {
+            HexCanvas.RealGeometry = null; // 桌面不可读回退紧凑网格
+        }
+    }
+
     private async void RefreshAll()
     {
         if (_editor == null)
@@ -89,26 +128,12 @@ public sealed partial class HexEditorPage : Page
         HexCanvas.GridColumns = Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
         HexCanvas.GridRows = Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
 
-        // 与桌面一致：画布 = 桌面实况（图标按实时像素位置渲染），
-        // 二进制旧坐标与桌面不一致的条目用 OutOfSync 紫色标记
-        Core.Services.LayoutGeometry? realGeometry = null;
-        Dictionary<string, (int Col, int Row)> liveCells = [];
-        try
+        // 桌面实时实况（画布参考 + 网格行列）
+        RefreshLiveCells();
+        Core.Services.LayoutGeometry? realGeometry = HexCanvas.RealGeometry;
+        if (_liveCells.Count == 0)
         {
-            var live = AppServices.ListView.ReadIcons();
-            realGeometry = Core.Services.LayoutGeometryCalculator.FromIcons(live);
-            foreach (var icon in live)
-            {
-                var cell = realGeometry.CellAt(icon.X, icon.Y, 200, 200);
-                if (cell != null)
-                {
-                    liveCells[NameNormalizer.Normalize(icon.Name)] = cell.Value;
-                }
-            }
-        }
-        catch
-        {
-            // 读不到桌面时回退紧凑网格
+            realGeometry = null;
         }
 
         HexCanvas.RealGeometry = realGeometry;
@@ -119,26 +144,28 @@ public sealed partial class HexEditorPage : Page
             var (col, row) = CoordOf(r.Index);
             var image = await _icons.GetIconAsync(r.Name);
             string key = NameNormalizer.Normalize(r.Name);
-            bool missing = realGeometry != null && !liveCells.ContainsKey(key);
-            bool outOfSync = !missing && liveCells.TryGetValue(key, out var liveCell)
+            bool missing = realGeometry != null && !_liveCells.ContainsKey(key);
+            bool outOfSync = !missing && _liveCells.TryGetValue(key, out var liveCell)
                              && (liveCell.Col != col || liveCell.Row != row);
             if (!missing && !outOfSync)
             {
                 syncCount++;
             }
 
-            // 位置 = 桌面实况；二进制旧坐标不一致时紫色标记
-            var (placeCol, placeRow) = missing ? (col, row) : liveCells[key];
+            // 位置 = 编辑目标（初始 = 桌面实况，拖拽后 = 新目标）→ 0 编辑即桌面现状
+            var (placeCol, placeRow) = _targets.TryGetValue(r.Index, out var target)
+                ? target
+                : (col, row);
             items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
                 IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index), OutOfSync: outOfSync,
                 DisplayName: NameNormalizer.Normalize(r.Name)));
         }
 
         int gridCols = realGeometry != null
-            ? (liveCells.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1)
+            ? (_liveCells.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1)
             : Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
         int gridRows = realGeometry != null
-            ? (liveCells.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1)
+            ? (_liveCells.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1)
             : Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
         HexCanvas.GridColumns = gridCols;
         HexCanvas.GridRows = gridRows;
@@ -175,6 +202,12 @@ public sealed partial class HexEditorPage : Page
             }
 
             var result = _editor.SwapCoordinates(dragged, target);
+            if (_targets.TryGetValue(dragged, out var td) && _targets.TryGetValue(target, out var tt))
+            {
+                _targets[dragged] = tt;
+                _targets[target] = td;
+            }
+
             RecordOp("交换", dragged, target);
             AfterOp(result.Summary);
         }
@@ -348,6 +381,7 @@ public sealed partial class HexEditorPage : Page
                 return;
             }
 
+            _targets[index] = (col, row);
             var result = _editor.SetCoordinate(index, col, row);
             RecordOp(kind, index);
             AfterOp(result.Summary);
@@ -383,6 +417,7 @@ public sealed partial class HexEditorPage : Page
             var result = _editor!.AddRecord(name, IconKind.Item,
                 int.TryParse(ColBox.Text, out int col) ? col : 0,
                 int.TryParse(RowBox.Text, out int row) ? row : 0);
+            _targets[_editor.Data.Records.Count - 1] = (col, row);
             _dirtyIndices.Add(_editor.Data.Records.Count - 1);
             _opKinds.Push("新增");
             AfterOp(result.Summary);
@@ -400,6 +435,7 @@ public sealed partial class HexEditorPage : Page
             RequireEditor();
             int index = GetIndex();
             var result = _editor!.RemoveRecord(index);
+            _targets.Remove(index);
             RecomputeDirty();
             _opKinds.Push("删除");
             AfterOp(result.Summary);
@@ -467,6 +503,19 @@ public sealed partial class HexEditorPage : Page
 
         try
         {
+            // 存档 = 当前编辑状态：先把目标位置同步进二进制
+            foreach (var kv in _targets)
+            {
+                if (kv.Key < _editor.Data.Records.Count)
+                {
+                    var (col, row) = CoordOf(kv.Key);
+                    if (col != kv.Value.Col || row != kv.Value.Row)
+                    {
+                        _editor.SetCoordinate(kv.Key, kv.Value.Col, kv.Value.Row);
+                    }
+                }
+            }
+
             string backupDir = _editor.WriteToRegistry();
             ShowStatus($"已写回 {_editor.Bytes.Length} 字节；备份在 {backupDir}");
             AppServices.History.Append($"字节编辑写回注册表（{_editor.Bytes.Length} 字节）", GuardEventLevel.Success);
@@ -518,7 +567,10 @@ public sealed partial class HexEditorPage : Page
             int applied = 0, missing = 0;
             foreach (var r in _editor.Data.Records)
             {
-                var (col, row) = CoordOf(r.Index);
+                // 目标 = 编辑目标（初始桌面实况，0 编辑时应用不改变桌面）
+                var (col, row) = _targets.TryGetValue(r.Index, out var target)
+                    ? target
+                    : CoordOf(r.Index);
                 var px = geometry.CellRect(col, row);
                 if (liveIndex.TryGetValue(NameNormalizer.Normalize(r.Name), out int index))
                 {

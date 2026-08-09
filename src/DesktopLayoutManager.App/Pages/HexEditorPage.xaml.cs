@@ -178,7 +178,6 @@ public sealed partial class HexEditorPage : Page
 
         HexCanvas.Rebuild(items);
         HexCanvas.ZoomFactor = 1.0; // 编辑页默认 1:1，滚动查看，Ctrl+滚轮缩放
-
     }
 
     // ---------- 画布事件 ----------

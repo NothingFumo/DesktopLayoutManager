@@ -29,8 +29,8 @@ public sealed partial class HexEditorPage : Page
     // 编辑目标：记录索引 → 目标网格位置（初始 = 桌面实况，应用时按此写桌面 → 0 编辑幂等）
     private readonly Dictionary<int, (int Col, int Row)> _targets = [];
 
-    // 桌面实时实况：名称(归一化) → 当前网格位置
-    private readonly Dictionary<string, (int Col, int Row)> _liveCells = [];
+    // 桌面实时实况：名称(归一化) → (PIDL 身份, 像素位置, 网格位置)
+    private readonly Dictionary<string, (string Pidl, int X, int Y, int Col, int Row)> _liveIcons = [];
 
     public HexEditorPage()
     {
@@ -60,7 +60,9 @@ public sealed partial class HexEditorPage : Page
             {
                 // 初始目标 = 桌面实况位置（缺失项用二进制坐标）
                 string k = NameNormalizer.Normalize(r.Name);
-                _targets[r.Index] = _liveCells.TryGetValue(k, out var lc) ? lc : CoordOf(r.Index);
+                _targets[r.Index] = _liveIcons.TryGetValue(k, out var lc)
+                    ? (lc.Col, lc.Row)
+                    : CoordOf(r.Index);
             }
             EmptyState.Visibility = Visibility.Collapsed;
             HexBox.Text = _editor.ToHex();
@@ -88,20 +90,22 @@ public sealed partial class HexEditorPage : Page
         return (0, 0);
     }
 
-    /// <summary>刷新桌面实况（名称→网格位置 + 几何）。</summary>
+    /// <summary>刷新桌面实况（PIDL 身份 + 名称→网格位置 + 几何）。</summary>
     private void RefreshLiveCells()
     {
-        _liveCells.Clear();
+        _liveIcons.Clear();
         try
         {
-            var live = AppServices.ListView.ReadIcons();
-            var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(live);
+            var live = new Core.Interop.ShellFolderView().ReadIcons();
+            var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(
+                live.Select(i => new Core.Interop.DesktopIcon(0, i.Name, i.X, i.Y)).ToList());
             foreach (var icon in live)
             {
                 var cell = geometry.CellAt(icon.X, icon.Y, 200, 200);
                 if (cell != null)
                 {
-                    _liveCells[NameNormalizer.Normalize(icon.Name)] = cell.Value;
+                    _liveIcons[NameNormalizer.Normalize(icon.Name)] =
+                        (icon.PidlBase64, icon.X, icon.Y, cell.Value.Col, cell.Value.Row);
                 }
             }
 
@@ -131,7 +135,7 @@ public sealed partial class HexEditorPage : Page
         // 桌面实时实况（画布参考 + 网格行列）
         RefreshLiveCells();
         Core.Services.LayoutGeometry? realGeometry = HexCanvas.RealGeometry;
-        if (_liveCells.Count == 0)
+        if (_liveIcons.Count == 0)
         {
             realGeometry = null;
         }
@@ -144,8 +148,8 @@ public sealed partial class HexEditorPage : Page
             var (col, row) = CoordOf(r.Index);
             var image = await _icons.GetIconAsync(r.Name);
             string key = NameNormalizer.Normalize(r.Name);
-            bool missing = realGeometry != null && !_liveCells.ContainsKey(key);
-            bool outOfSync = !missing && _liveCells.TryGetValue(key, out var liveCell)
+            bool missing = realGeometry != null && !_liveIcons.ContainsKey(key);
+            bool outOfSync = !missing && _liveIcons.TryGetValue(key, out var liveCell)
                              && (liveCell.Col != col || liveCell.Row != row);
             if (!missing && !outOfSync)
             {
@@ -162,10 +166,10 @@ public sealed partial class HexEditorPage : Page
         }
 
         int gridCols = realGeometry != null
-            ? (_liveCells.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1)
+            ? (_liveIcons.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1)
             : Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
         int gridRows = realGeometry != null
-            ? (_liveCells.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1)
+            ? (_liveIcons.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1)
             : Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
         HexCanvas.GridColumns = gridCols;
         HexCanvas.GridRows = gridRows;
@@ -558,29 +562,29 @@ public sealed partial class HexEditorPage : Page
             AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
             UndoApplyButton.IsEnabled = true;
 
-            var live = AppServices.ListView.ReadIcons();
-            var geometry = LayoutGeometryCalculator.FromIcons(live);
-            var liveIndex = live.ToDictionary(
-                i => NameNormalizer.Normalize(i.Name), i => i.Index, StringComparer.OrdinalIgnoreCase);
-
-            int applied = 0, missing = 0;
+            // PIDL 方案：按 shell 身份定位（对改名/显示名变化免疫），0 编辑目标=当前 → 幂等
+            var view = new Core.Interop.ShellFolderView();
+            var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(
+                _liveIcons.Values.Select(i => new Core.Interop.DesktopIcon(0, "", i.X, i.Y)).ToList());
+            var targets = new List<(string Pidl, int X, int Y)>();
+            int missing = 0;
             foreach (var r in _editor.Data.Records)
             {
-                // 目标 = 编辑目标（初始桌面实况，0 编辑时应用不改变桌面）
                 var (col, row) = _targets.TryGetValue(r.Index, out var target)
                     ? target
                     : CoordOf(r.Index);
                 var px = geometry.CellRect(col, row);
-                if (liveIndex.TryGetValue(NameNormalizer.Normalize(r.Name), out int index))
+                if (_liveIcons.TryGetValue(NameNormalizer.Normalize(r.Name), out var live))
                 {
-                    AppServices.ListView.SetPosition(index, (int)px.X, (int)px.Y);
-                    applied++;
+                    targets.Add((live.Pidl, (int)px.X, (int)px.Y));
                 }
                 else
                 {
                     missing++;
                 }
             }
+
+            int applied = view.SetPositions(targets);
 
             AppServices.History.Append($"布局编辑应用：{applied} 个图标到位，{missing} 个缺失");
             ShowStatus($"已应用 {applied} 个图标到桌面（缺失 {missing}）");

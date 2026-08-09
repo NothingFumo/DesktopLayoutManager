@@ -1,3 +1,4 @@
+using DesktopLayoutManager.Core.Interop;
 using DesktopLayoutManager.Core.Model;
 
 namespace DesktopLayoutManager.Core.Services;
@@ -38,12 +39,25 @@ public static class LayoutGeometryCalculator
 {
     public static LayoutGeometry Calculate(Layout layout)
     {
-        var xs = layout.Icons.Select(i => (double)i.PositionX).Distinct().OrderBy(v => v).ToList();
-        var ys = layout.Icons.Select(i => (double)i.PositionY).Distinct().OrderBy(v => v).ToList();
-        double originX = xs.Count > 0 ? xs[0] : 0;
-        double originY = ys.Count > 0 ? ys[0] : 0;
-        double cellW = MedianStep(xs);
-        double cellH = MedianStep(ys);
+        return FromPositions(layout.Icons.Select(i => (double)i.PositionX).ToList(),
+            layout.Icons.Select(i => (double)i.PositionY).ToList());
+    }
+
+    /// <summary>由实时桌面图标推导几何（当前 ListView 的唯一坐标中位步长），用于字节编辑画布与桌面等比例。</summary>
+    public static LayoutGeometry FromIcons(IReadOnlyList<DesktopIcon> icons)
+    {
+        return FromPositions(icons.Select(i => (double)i.X).ToList(),
+            icons.Select(i => (double)i.Y).ToList());
+    }
+
+    private static LayoutGeometry FromPositions(List<double> xs, List<double> ys)
+    {
+        var distinctX = xs.Distinct().OrderBy(v => v).ToList();
+        var distinctY = ys.Distinct().OrderBy(v => v).ToList();
+        double originX = distinctX.Count > 0 ? distinctX[0] : 0;
+        double originY = distinctY.Count > 0 ? distinctY[0] : 0;
+        double cellW = MedianStep(distinctX);
+        double cellH = MedianStep(distinctY);
         return new LayoutGeometry(originX, originY, cellW, cellH);
     }
 

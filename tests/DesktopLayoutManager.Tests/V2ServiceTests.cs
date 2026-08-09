@@ -101,3 +101,34 @@ public class V2ServiceTests
         return dir;
     }
 }
+
+public class RealGeometryTests
+{
+    [Fact]
+    public void 实时几何_由图标像素推导步长()
+    {
+        var icons = new List<Core.Interop.DesktopIcon>
+        {
+            new(0, "A", 23, 122),
+            new(1, "B", 23, 233),
+            new(2, "C", 118, 122),
+            new(3, "D", 213, 122),
+            new(4, "E", 213, 344)
+        };
+
+        var g = LayoutGeometryCalculator.FromIcons(icons);
+        Assert.Equal(23, g.OriginX, 3);
+        Assert.Equal(122, g.OriginY, 3);
+        Assert.Equal(95, g.CellWidth, 3);
+        Assert.Equal(111, g.CellHeight, 3);
+    }
+
+    [Fact]
+    public void 实时几何_空列表不崩溃()
+    {
+        var g = LayoutGeometryCalculator.FromIcons([]);
+        Assert.Equal(0, g.OriginX);
+        Assert.Equal(1, g.CellWidth);
+        Assert.Equal(1, g.CellHeight);
+    }
+}

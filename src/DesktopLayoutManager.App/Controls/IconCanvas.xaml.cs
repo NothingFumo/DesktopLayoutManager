@@ -71,6 +71,7 @@ public sealed partial class IconCanvas : UserControl
 
     public int GridRows { get; set; } = 1;
 
+
     /// <summary>当前选中的图标名。</summary>
     public string? SelectedName { get; private set; }
 

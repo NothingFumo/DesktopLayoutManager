@@ -1,8 +1,7 @@
-﻿<Application x:Class="DesktopLayoutManager.App.App"
+<Application x:Class="DesktopLayoutManager.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:DesktopLayoutManager.App"
-             StartupUri="MainWindow.xaml">
+             xmlns:local="clr-namespace:DesktopLayoutManager.App">
     <Application.Resources>
          
     </Application.Resources>

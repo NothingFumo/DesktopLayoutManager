@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DesktopLayoutManager - 桌面布局管理"
-        Width="980" Height="640"
+        Width="1020" Height="700"
         WindowStartupLocation="CenterScreen">
     <Grid Margin="10">
         <Grid.RowDefinitions>
@@ -12,7 +12,7 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="#444">
-            管理 Windows 桌面图标布局：按名称保存/恢复（ListView API），解析 Explorer 的 IconLayouts 缓存，切换显示模式并自动恢复。
+            管理 Windows 桌面图标布局：自动守护显示模式切换、按名称快照恢复、IconLayouts 字节编辑、缓存重置与文档格式导出。
         </TextBlock>
 
         <TabControl Grid.Row="1">
@@ -26,12 +26,21 @@
                     </Grid.RowDefinitions>
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
                         <TextBlock Text="名称：" VerticalAlignment="Center"/>
-                        <TextBox x:Name="SnapshotNameBox" Width="180" Margin="4,0" VerticalContentAlignment="Center"
+                        <TextBox x:Name="SnapshotNameBox" Width="150" Margin="4,0" VerticalContentAlignment="Center"
                                  ToolTip="留空则使用时间戳"/>
-                        <Button x:Name="CaptureButton" Content="采集并保存" Width="110" Margin="4,0" Click="CaptureButton_Click"/>
-                        <Button x:Name="RestoreButton" Content="恢复所选" Width="90" Margin="4,0" Click="RestoreButton_Click"/>
-                        <Button x:Name="DeleteButton" Content="删除" Width="70" Margin="4,0" Click="DeleteButton_Click"/>
-                        <Button x:Name="RefreshButton" Content="刷新列表" Width="80" Margin="4,0" Click="RefreshButton_Click"/>
+                        <TextBlock Text="模式覆盖：" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <ComboBox x:Name="ModeOverrideCombo" Width="140" Margin="4,0">
+                            <ComboBoxItem Content="无（自动匹配）" Tag=""/>
+                            <ComboBoxItem Content="扩展 extend" Tag="extend"/>
+                            <ComboBoxItem Content="仅电脑屏幕 internal" Tag="internal"/>
+                            <ComboBoxItem Content="复制 clone" Tag="clone"/>
+                            <ComboBoxItem Content="仅第二屏幕 external" Tag="external"/>
+                        </ComboBox>
+                        <Button x:Name="CaptureButton" Content="采集并保存" Width="100" Margin="8,0,0,0" Click="CaptureButton_Click"/>
+                        <Button x:Name="RestoreButton" Content="恢复所选" Width="80" Margin="4,0" Click="RestoreButton_Click"/>
+                        <Button x:Name="ExportButton" Content="导出为文档格式" Width="110" Margin="4,0" Click="ExportButton_Click"/>
+                        <Button x:Name="DeleteButton" Content="删除" Width="60" Margin="4,0" Click="DeleteButton_Click"/>
+                        <Button x:Name="RefreshButton" Content="刷新" Width="60" Margin="4,0" Click="RefreshButton_Click"/>
                     </StackPanel>
                     <DataGrid x:Name="SnapshotsGrid" Grid.Row="1" IsReadOnly="True" AutoGenerateColumns="False"
                               SelectionMode="Single" HeadersVisibility="Column" AlternatingRowBackground="#F5F5F5">
@@ -40,6 +49,7 @@
                             <DataGridTextColumn Header="保存时间" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="1.4*"/>
                             <DataGridTextColumn Header="图标数" Binding="{Binding IconCount}" Width="70"/>
                             <DataGridTextColumn Header="网格" Binding="{Binding GridLabel}" Width="90"/>
+                            <DataGridTextColumn Header="模式覆盖" Binding="{Binding ModeOverrideLabel}" Width="110"/>
                             <DataGridTextColumn Header="拓扑签名" Binding="{Binding TopologyKey}" Width="3*"/>
                         </DataGrid.Columns>
                     </DataGrid>
@@ -48,7 +58,7 @@
             </TabItem>
 
             <!-- 显示模式 -->
-            <TabItem Header="显示模式">
+            <TabItem Header="显示模式与维护">
                 <StackPanel Margin="12">
                     <GroupBox Header="切换显示模式并恢复布局" Padding="8" Margin="0,0,0,12">
                         <StackPanel>
@@ -70,15 +80,24 @@
                         </StackPanel>
                     </GroupBox>
 
+                    <GroupBox Header="布局缓存重置（P5 流程）" Padding="8" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,6" Foreground="#666">
+                                备份 → 停止 Explorer → 删除整个桌面 Bag 键（保留视图值）→ 重启 Explorer。
+                                只删 IconLayouts 无效（旧多模式布局会重生）。失败自动回滚。桌面会短暂消失。
+                            </TextBlock>
+                            <Button x:Name="CacheResetButton" Content="执行缓存重置" Width="130" HorizontalAlignment="Left" Click="CacheResetButton_Click"/>
+                        </StackPanel>
+                    </GroupBox>
+
                     <GroupBox Header="显示器缓存清理（管理员）" Padding="8">
                         <StackPanel>
                             <TextBlock TextWrapping="Wrap" Margin="0,0,0,6" Foreground="#666">
-                                删除 GraphicsDrivers 下不包含活动显示器标识的条目（历史外接屏/模拟屏缓存）。
-                                清理前自动备份并生成预览清单。需管理员权限。
+                                删除 GraphicsDrivers 下不包含活动显示器标识的条目。标识已自动检测（可编辑），删除前生成预览并备份。
                             </TextBlock>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="保留标识：" VerticalAlignment="Center"/>
-                                <TextBox x:Name="ActivePatternsBox" Width="360" Margin="6,0" VerticalContentAlignment="Center"/>
+                                <TextBox x:Name="ActivePatternsBox" Width="420" Margin="6,0" VerticalContentAlignment="Center"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Button x:Name="PreviewCleanButton" Content="预览将删除条目" Width="130" Click="PreviewCleanButton_Click"/>
@@ -89,20 +108,78 @@
                 </StackPanel>
             </TabItem>
 
-            <!-- 诊断 -->
-            <TabItem Header="IconLayouts 诊断">
+            <!-- IconLayouts 字节编辑 -->
+            <TabItem Header="IconLayouts 字节编辑">
                 <Grid Margin="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
-                        <Button x:Name="DiagnoseButton" Content="解析当前 IconLayouts" Width="150" Click="DiagnoseButton_Click"/>
-                        <Button x:Name="BackupButton" Content="备份当前状态到桌面" Width="150" Margin="8,0,0,0" Click="BackupButton_Click"/>
+                        <Button x:Name="EditorLoadButton" Content="载入当前 IconLayouts" Width="150" Click="EditorLoadButton_Click"/>
+                        <TextBlock x:Name="EditorInfo" Text="" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#555"/>
                     </StackPanel>
-                    <TextBox x:Name="DiagnoseBox" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap"
-                             FontFamily="Consolas" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                    <DataGrid x:Name="EditorGrid" Grid.Row="1" IsReadOnly="True" AutoGenerateColumns="False"
+                              SelectionMode="Single" HeadersVisibility="Column" AlternatingRowBackground="#F5F5F5">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="索引" Binding="{Binding Index}" Width="50"/>
+                            <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="2.2*"/>
+                            <DataGridTextColumn Header="后缀" Binding="{Binding Suffix}" Width="60"/>
+                            <DataGridTextColumn Header="列" Binding="{Binding Column}" Width="50"/>
+                            <DataGridTextColumn Header="行" Binding="{Binding Row}" Width="50"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="索引：" VerticalAlignment="Center"/>
+                        <TextBox x:Name="EditorIndexBox" Width="50" Margin="4,0" VerticalContentAlignment="Center"/>
+                        <TextBlock Text="新名称：" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBox x:Name="EditorNameBox" Width="180" Margin="4,0" VerticalContentAlignment="Center"/>
+                        <TextBlock Text="列：" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBox x:Name="EditorColBox" Width="40" Margin="4,0" VerticalContentAlignment="Center"/>
+                        <TextBlock Text="行：" VerticalAlignment="Center"/>
+                        <TextBox x:Name="EditorRowBox" Width="40" Margin="4,0" VerticalContentAlignment="Center"/>
+                        <Button x:Name="EditorRenameButton" Content="改名" Width="60" Margin="8,0,0,0" Click="EditorRenameButton_Click"/>
+                        <Button x:Name="EditorCoordButton" Content="设坐标" Width="60" Margin="4,0" Click="EditorCoordButton_Click"/>
+                        <Button x:Name="EditorAddButton" Content="添加" Width="60" Margin="4,0" Click="EditorAddButton_Click"/>
+                        <Button x:Name="EditorRemoveButton" Content="删除" Width="60" Margin="4,0" Click="EditorRemoveButton_Click"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="网格（列x行）：" VerticalAlignment="Center"/>
+                        <TextBox x:Name="EditorGridBox" Width="90" Margin="4,0" VerticalContentAlignment="Center"/>
+                        <Button x:Name="EditorGridButton" Content="应用网格" Width="70" Margin="4,0" Click="EditorGridButton_Click"/>
+                        <TextBlock Text="原始十六进制：" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        <TextBox x:Name="EditorHexBox" Width="380" Margin="4,0" FontFamily="Consolas" VerticalContentAlignment="Center"/>
+                        <Button x:Name="EditorHexButton" Content="应用原始编辑" Width="90" Margin="4,0" Click="EditorHexButton_Click"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button x:Name="EditorWriteButton" Content="写回注册表（自动备份）" Width="180" Click="EditorWriteButton_Click"/>
+                        <TextBlock x:Name="EditorStatus" Text="" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#006600" TextWrapping="Wrap"/>
+                    </StackPanel>
                 </Grid>
+            </TabItem>
+
+            <!-- 设置 -->
+            <TabItem Header="设置">
+                <StackPanel Margin="12">
+                    <GroupBox Header="自动守护" Padding="8" Margin="0,0,0,12">
+                        <StackPanel>
+                            <CheckBox x:Name="GuardEnabledBox" Content="启用自动守护（拓扑变化后自动恢复布局）" Margin="0,0,0,8" Checked="GuardEnabledBox_Changed" Unchecked="GuardEnabledBox_Changed"/>
+                            <CheckBox x:Name="AutoStartBox" Content="开机自启（托盘运行）" Margin="0,0,0,8"/>
+                            <TextBlock Text="稳定窗口采样次数（每次 0.5 秒）：" Margin="0,4,0,0"/>
+                            <TextBox x:Name="StabilitySamplesBox" Width="80" HorizontalAlignment="Left" Margin="0,2,0,0" VerticalContentAlignment="Center"/>
+                            <TextBlock Text="稳定等待总超时（秒）：" Margin="0,8,0,0"/>
+                            <TextBox x:Name="StabilityTimeoutBox" Width="80" HorizontalAlignment="Left" Margin="0,2,0,0" VerticalContentAlignment="Center"/>
+                            <TextBlock Text="自动恢复匹配质量下限（0-1）：" Margin="0,8,0,0"/>
+                            <TextBox x:Name="MinRatioBox" Width="80" HorizontalAlignment="Left" Margin="0,2,0,0" VerticalContentAlignment="Center"/>
+                            <TextBlock Text="自动恢复图标数偏差上限（0-1）：" Margin="0,8,0,0"/>
+                            <TextBox x:Name="MaxDeviationBox" Width="80" HorizontalAlignment="Left" Margin="0,2,0,0" VerticalContentAlignment="Center"/>
+                            <Button x:Name="SaveSettingsButton" Content="保存设置" Width="100" Margin="0,12,0,0" HorizontalAlignment="Left" Click="SaveSettingsButton_Click"/>
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
             </TabItem>
         </TabControl>
 

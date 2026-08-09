@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.IO;
 using System.Security.Principal;
 using System.Text;
 using System.Windows;
+using WpfMessageBox = System.Windows.MessageBox;
 using System.Windows.Controls;
 using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.IconLayouts;
@@ -15,47 +15,48 @@ namespace DesktopLayoutManager.App;
 
 public partial class MainWindow : Window
 {
-    private static readonly string AppData =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopLayoutManager");
-
-    private static readonly string SnapshotsDir = Path.Combine(AppData, "snapshots");
-    private static readonly string BackupsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop-layout-backups");
-
     private readonly DesktopListView _listView = new();
     private readonly ShellBagStore _shellBag = new();
-    private readonly SnapshotStore _store = new(SnapshotsDir);
+    private readonly SnapshotStore _store = new(App.SnapshotsDirectory);
     private readonly LayoutCaptureService _capture;
     private readonly LayoutRestoreService _restore;
     private readonly BackupService _backup;
+    private readonly ExportBundleService _exporter;
+    private readonly CacheResetService _cacheReset;
     private readonly DisplaySwitcher _switcher = new();
+    private readonly Settings _settings = Settings.Load();
 
-    private Snapshot? _selected;
+    private IconLayoutsEditor? _editor;
 
     public MainWindow()
     {
         InitializeComponent();
         _capture = new LayoutCaptureService(_listView, _shellBag);
         _restore = new LayoutRestoreService(_listView);
-        _backup = new BackupService(BackupsDir);
+        _backup = new BackupService(App.BackupsDirectory);
+        _exporter = new ExportBundleService(_shellBag, _backup);
+        _cacheReset = new CacheResetService(_shellBag, _backup);
         ModeCombo.SelectedIndex = 0;
-        ActivePatternsBox.Text = string.Join(",", DetectActiveMonitorPatterns());
+        ModeOverrideCombo.SelectedIndex = 0;
+        ActivePatternsBox.Text = string.Join(",", DisplayCacheCleaner.DetectActivePatterns());
+        LoadSettings();
         RefreshSnapshots();
     }
 
-    /// <summary>从 Enum\DISPLAY 探测活动显示器标识（如 LEN9053）。</summary>
-    private static IEnumerable<string> DetectActiveMonitorPatterns()
+    /// <summary>守护通知回显（App 调用）。</summary>
+    public void OnGuardNotification(string message)
     {
-        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\DISPLAY");
-        if (key == null)
-        {
-            yield break;
-        }
+        StatusBarText.Text = message;
+    }
 
-        foreach (var name in key.GetSubKeyNames())
-        {
-            yield return name;
-        }
+    private void LoadSettings()
+    {
+        GuardEnabledBox.IsChecked = true; // 托盘菜单为准；此处仅展示
+        AutoStartBox.IsChecked = App.IsAutoStartEnabled;
+        StabilitySamplesBox.Text = _settings.StabilitySamples.ToString();
+        StabilityTimeoutBox.Text = _settings.StabilityTimeoutSeconds.ToString();
+        MinRatioBox.Text = _settings.MinMatchRatio.ToString("0.00");
+        MaxDeviationBox.Text = _settings.MaxCountDeviation.ToString("0.00");
     }
 
     private void RefreshSnapshots()
@@ -67,6 +68,7 @@ public partial class MainWindow : Window
             CreatedAt = s.CreatedAt,
             IconCount = s.Layout.Icons.Count,
             GridLabel = s.Layout.Grid.Label,
+            ModeOverrideLabel = s.DisplayModeOverride?.ToString() ?? "无",
             TopologyKey = s.Topology.Key
         }).ToList();
         StatusBarText.Text = $"共 {_store.List().Count} 个快照";
@@ -80,6 +82,22 @@ public partial class MainWindow : Window
                 ? $"布局 {DateTime.Now:yyyy-MM-dd HH:mm}"
                 : SnapshotNameBox.Text.Trim();
             var snapshot = _capture.Capture(name);
+            var overrideMode = (ModeOverrideCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+            if (!string.IsNullOrEmpty(overrideMode))
+            {
+                snapshot = snapshot with
+                {
+                    DisplayModeOverride = overrideMode switch
+                    {
+                        "internal" => DisplayMode.Internal,
+                        "clone" => DisplayMode.Clone,
+                        "extend" => DisplayMode.Extend,
+                        "external" => DisplayMode.External,
+                        _ => null
+                    }
+                };
+            }
+
             string path = _store.Save(snapshot);
             StatusText.Text = $"已保存 {snapshot.Layout.Icons.Count} 个图标到 {path}";
             RefreshSnapshots();
@@ -92,24 +110,17 @@ public partial class MainWindow : Window
 
     private void RestoreButton_Click(object sender, RoutedEventArgs e)
     {
-        if (SnapshotsGrid.SelectedItem is not SnapshotRow row)
-        {
-            MessageBox.Show("请先选择要恢复的快照。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        var snapshot = _store.Load(row.Id);
+        var snapshot = SelectedSnapshot();
         if (snapshot == null)
         {
-            MessageBox.Show("快照文件不存在。", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 
         try
         {
             var result = _restore.Restore(snapshot.Layout);
-            StatusText.Text = $"恢复完成：{result.RestoredCount}/{result.CurrentIconCount} 个图标；缺失 {result.Missing.Count} 个（{string.Join("、", result.Missing.Take(5))}）";
-            MessageBox.Show(
+            StatusText.Text = $"恢复完成：{result.RestoredCount}/{result.CurrentIconCount} 个图标；缺失 {result.Missing.Count} 个";
+            WpfMessageBox.Show(
                 $"恢复 {result.RestoredCount}/{result.CurrentIconCount} 个图标。\n" +
                 (result.Missing.Count > 0 ? $"缺失 {result.Missing.Count} 个：{string.Join("、", result.Missing.Take(10))}\n" : "") +
                 (result.UnmatchedTargets.Count > 0 ? $"快照中未找到 {result.UnmatchedTargets.Count} 个目标（图标已被删除）。" : ""),
@@ -118,6 +129,26 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             ShowError("恢复失败", ex);
+        }
+    }
+
+    private void ExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        var snapshot = SelectedSnapshot();
+        if (snapshot == null)
+        {
+            return;
+        }
+
+        try
+        {
+            string dir = _exporter.Export(snapshot);
+            StatusText.Text = $"导出完成：{dir}";
+            WpfMessageBox.Show($"导出目录：{dir}", "导出完成", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            ShowError("导出失败", ex);
         }
     }
 
@@ -133,6 +164,17 @@ public partial class MainWindow : Window
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => RefreshSnapshots();
+
+    private Snapshot? SelectedSnapshot()
+    {
+        if (SnapshotsGrid.SelectedItem is not SnapshotRow row)
+        {
+            WpfMessageBox.Show("请先选择要操作快照。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return null;
+        }
+
+        return _store.Load(row.Id);
+    }
 
     private void SwitchModeButton_Click(object sender, RoutedEventArgs e)
     {
@@ -160,9 +202,10 @@ public partial class MainWindow : Window
             StatusBarText.Text = $"正在切换到 {mode}，等待 {delay} 秒…";
             _switcher.Switch(displayMode, delay);
 
-            // 按当前拓扑自动匹配快照
             var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var matched = _store.MatchByTopology(topology);
+            var currentIcons = _listView.ReadIcons();
+            var grid = LayoutCaptureService.InferGrid(currentIcons);
+            var matched = _store.FindBestMatch(grid, topology, displayMode);
             if (matched != null)
             {
                 var result = _restore.Restore(matched.Layout);
@@ -170,12 +213,35 @@ public partial class MainWindow : Window
             }
             else
             {
-                StatusBarText.Text = "模式切换完成，当前拓扑无匹配快照，未自动恢复。";
+                StatusBarText.Text = "模式切换完成，当前拓扑/网格无匹配快照，未自动恢复。";
             }
         }
         catch (Exception ex)
         {
             ShowError("切换失败", ex);
+        }
+    }
+
+    private void CacheResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        var confirm = WpfMessageBox.Show(
+            "将执行：备份 → 停止 Explorer → 删除桌面布局缓存键（保留视图值）→ 重启 Explorer。\n桌面会短暂消失，失败自动回滚。继续？",
+            "缓存重置", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = _cacheReset.Reset();
+            StatusText.Text = result.Message;
+            WpfMessageBox.Show(result.Message, result.Succeeded ? "重置完成" : "重置失败",
+                MessageBoxButton.OK, result.Succeeded ? MessageBoxImage.Information : MessageBoxImage.Error);
+        }
+        catch (Exception ex)
+        {
+            ShowError("缓存重置异常", ex);
         }
     }
 
@@ -185,8 +251,8 @@ public partial class MainWindow : Window
         {
             var cleaner = new DisplayCacheCleaner { ActivePatterns = ParsePatterns() };
             var entries = cleaner.DryRun();
-            StatusText.Text = $"预览：将删除 {entries.Count} 个条目（{entries[0].Root} 等）";
-            MessageBox.Show(
+            StatusText.Text = $"预览：将删除 {entries.Count} 个条目";
+            WpfMessageBox.Show(
                 string.Join(Environment.NewLine, entries.Take(30).Select(x => $"{x.Root}\\{x.Name}")) +
                 (entries.Count > 30 ? $"\n…共 {entries.Count} 条" : ""),
                 $"将删除 {entries.Count} 个缓存条目", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -199,10 +265,9 @@ public partial class MainWindow : Window
 
     private void CleanButton_Click(object sender, RoutedEventArgs e)
     {
-        // 非管理员时提权重启自身执行清理
         if (!IsAdministrator())
         {
-            var result = MessageBox.Show("显示器缓存清理需要管理员权限，将以管理员身份重新启动程序。是否继续？",
+            var result = WpfMessageBox.Show("显示器缓存清理需要管理员权限，将以管理员身份重新启动程序。是否继续？",
                 "需要提权", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (result != MessageBoxResult.Yes)
             {
@@ -217,7 +282,7 @@ public partial class MainWindow : Window
         {
             var cleaner = new DisplayCacheCleaner { ActivePatterns = ParsePatterns() };
             var preview = cleaner.DryRun();
-            var confirmed = MessageBox.Show($"将删除 {preview.Count} 个缓存条目。继续？", "确认清理",
+            var confirmed = WpfMessageBox.Show($"将删除 {preview.Count} 个缓存条目。继续？", "确认清理",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (confirmed != MessageBoxResult.Yes)
             {
@@ -227,7 +292,7 @@ public partial class MainWindow : Window
             string backupDir = _backup.CreateBackup();
             var deleted = cleaner.Clean();
             StatusText.Text = $"已删除 {deleted.Count} 个条目；备份在 {backupDir}";
-            MessageBox.Show($"已删除 {deleted.Count} 个条目。\n备份目录：{backupDir}", "清理完成",
+            WpfMessageBox.Show($"已删除 {deleted.Count} 个条目。\n备份目录：{backupDir}", "清理完成",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -236,52 +301,230 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DiagnoseButton_Click(object sender, RoutedEventArgs e)
+    // ---------- IconLayouts 字节编辑 ----------
+
+    private void EditorLoadButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var layoutBytes = _shellBag.ReadIconLayouts();
-            if (layoutBytes == null)
-            {
-                DiagnoseBox.Text = "注册表中不存在 IconLayouts 值。";
-                return;
-            }
-
-            var parsed = IconLayoutsParser.Parse(layoutBytes);
-            var sb = new StringBuilder();
-            sb.AppendLine($"原始字节数：{layoutBytes.Length}");
-            sb.AppendLine($"头部图标数：{parsed.IconCount}");
-            sb.AppendLine($"记录数：{parsed.Records.Count}（名称 + 后缀）");
-            sb.AppendLine($"网格：{(parsed.Grid == null ? "未识别" : parsed.Grid.Label)}，索引 {parsed.GridIndex}");
-            sb.AppendLine($"坐标表：{parsed.Coordinates.Count} 条，{(parsed.IsTruncated ? "已截断（进行中的写入）" : "完整")}");
-            sb.AppendLine($"网格标签：{string.Join(", ", parsed.GridLabels)}");
-            sb.AppendLine();
-            sb.AppendLine(_shellBag.ReadViewState() is { } v ? ShellBagStore.FormatViewState(v) : "");
-            sb.AppendLine("--- 前 20 条记录 ---");
-            foreach (var r in parsed.Records.Take(20))
-            {
-                sb.AppendLine($"{r.Index,3}  {r.Name}   [{r.Suffix}]");
-            }
-
-            DiagnoseBox.Text = sb.ToString();
+            _editor = IconLayoutsEditor.FromRegistry(_shellBag, _backup);
+            RefreshEditorGrid();
+            EditorInfo.Text = $"{_editor.Data.Records.Count} 条记录，{_editor.Data.Coordinates.Count} 条坐标，网格 {_editor.Data.Grid?.Label ?? "?"}";
+            EditorGridBox.Text = _editor.Data.Grid?.Label.Replace("x", "x") ?? "";
+            EditorHexBox.Text = _editor.ToHex();
+            EditorStatus.Text = "";
         }
         catch (Exception ex)
         {
-            ShowError("诊断失败", ex);
+            ShowError("载入失败", ex);
         }
     }
 
-    private void BackupButton_Click(object sender, RoutedEventArgs e)
+    private void RefreshEditorGrid()
     {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        int rows = Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
+        var coords = _editor.Data.Coordinates.ToDictionary(c => c.Index);
+        EditorGrid.ItemsSource = _editor.Data.Records.Select(r =>
+        {
+            coords.TryGetValue(r.Index, out var c);
+            return new EditorRow
+            {
+                Index = r.Index,
+                Name = r.Name,
+                Suffix = r.Suffix.Trim(),
+                Column = c.Index == r.Index ? (int)Math.Round(c.X) : 0,
+                Row = c.Index == r.Index ? c.RowOf(rows) : 0
+            };
+        }).ToList();
+    }
+
+    private int EditorIndex()
+    {
+        if (!int.TryParse(EditorIndexBox.Text, out int index))
+        {
+            throw new FormatException("索引必须为数字。");
+        }
+
+        return index;
+    }
+
+    private void EditorRenameButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
         try
         {
-            string dir = _backup.CreateBackup();
-            StatusText.Text = $"备份完成：{dir}";
-            MessageBox.Show($"备份目录：{dir}", "备份完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            var result = _editor.RenameRecord(EditorIndex(), EditorNameBox.Text.Trim());
+            AfterEditorOp(result.Summary);
         }
         catch (Exception ex)
         {
-            ShowError("备份失败", ex);
+            ShowError("改名失败", ex);
+        }
+    }
+
+    private void EditorCoordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            int col = int.Parse(EditorColBox.Text);
+            int row = int.Parse(EditorRowBox.Text);
+            var result = _editor.SetCoordinate(EditorIndex(), col, row);
+            AfterEditorOp(result.Summary);
+        }
+        catch (Exception ex)
+        {
+            ShowError("设置坐标失败", ex);
+        }
+    }
+
+    private void EditorAddButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = _editor.AddRecord(
+                string.IsNullOrWhiteSpace(EditorNameBox.Text) ? $"新图标{DateTime.Now:HHmmss}.lnk" : EditorNameBox.Text.Trim(),
+                IconKind.Item,
+                int.TryParse(EditorColBox.Text, out int col) ? col : 0,
+                int.TryParse(EditorRowBox.Text, out int row) ? row : 0);
+            AfterEditorOp(result.Summary);
+        }
+        catch (Exception ex)
+        {
+            ShowError("添加失败", ex);
+        }
+    }
+
+    private void EditorRemoveButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = _editor.RemoveRecord(EditorIndex());
+            AfterEditorOp(result.Summary);
+        }
+        catch (Exception ex)
+        {
+            ShowError("删除失败", ex);
+        }
+    }
+
+    private void EditorGridButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var parts = EditorGridBox.Text.Split('x');
+            var result = _editor.SetGrid(int.Parse(parts[0]), int.Parse(parts[1]));
+            AfterEditorOp(result.Summary);
+        }
+        catch (Exception ex)
+        {
+            ShowError("设置网格失败", ex);
+        }
+    }
+
+    private void EditorHexButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = _editor.EditRaw(EditorHexBox.Text);
+            AfterEditorOp(result.Summary);
+        }
+        catch (Exception ex)
+        {
+            ShowError("原始编辑失败", ex);
+        }
+    }
+
+    private void EditorWriteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        var confirm = WpfMessageBox.Show(
+            "将把编辑后的字节写回注册表 IconLayouts（自动备份原值）。\n该格式未公开，Explorer 可能忽略或覆盖写回值，属于实验性功能。继续？",
+            "实验性写入", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            string backupDir = _editor.WriteToRegistry();
+            EditorStatus.Text = $"已写回 {_editor.Bytes.Length} 字节；备份在 {backupDir}";
+            StatusText.Text = "IconLayouts 已写回注册表（重启 Explorer 后可能生效）。";
+        }
+        catch (Exception ex)
+        {
+            ShowError("写回失败", ex);
+        }
+    }
+
+    private void AfterEditorOp(string summary)
+    {
+        RefreshEditorGrid();
+        EditorHexBox.Text = _editor!.ToHex();
+        EditorStatus.Text = summary;
+        StatusText.Text = summary;
+    }
+
+    // ---------- 设置 ----------
+
+    private void GuardEnabledBox_Changed(object sender, RoutedEventArgs e)
+    {
+        // 守护开关以托盘菜单为准；这里仅同步显示
+    }
+
+    private void SaveSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _settings.StabilitySamples = int.Parse(StabilitySamplesBox.Text);
+            _settings.StabilityTimeoutSeconds = int.Parse(StabilityTimeoutBox.Text);
+            _settings.MinMatchRatio = double.Parse(MinRatioBox.Text);
+            _settings.MaxCountDeviation = double.Parse(MaxDeviationBox.Text);
+            _settings.Save();
+            App.IsAutoStartEnabled = AutoStartBox.IsChecked == true;
+            StatusText.Text = "设置已保存（守护参数将在下次启动守护时生效）。";
+        }
+        catch (Exception ex)
+        {
+            ShowError("保存设置失败", ex);
         }
     }
 
@@ -307,11 +550,11 @@ public partial class MainWindow : Window
     {
         try
         {
-            var cleaner = new DisplayCacheCleaner { ActivePatterns = DetectActiveMonitorPatterns().ToArray() };
+            var cleaner = new DisplayCacheCleaner { ActivePatterns = DisplayCacheCleaner.DetectActivePatterns().ToArray() };
             var preview = cleaner.DryRun();
             string backupDir = _backup.CreateBackup();
             var deleted = cleaner.Clean();
-            MessageBox.Show($"已删除 {deleted.Count}/{preview.Count} 个缓存条目。\n备份目录：{backupDir}",
+            WpfMessageBox.Show($"已删除 {deleted.Count}/{preview.Count} 个缓存条目。\n备份目录：{backupDir}",
                 "清理完成", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -319,13 +562,13 @@ public partial class MainWindow : Window
             ShowError("清理失败", ex);
         }
 
-        Application.Current.Shutdown();
+        System.Windows.Application.Current.Shutdown();
     }
 
     private void ShowError(string title, Exception ex)
     {
         StatusText.Text = $"{title}：{ex.Message}";
-        MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+        WpfMessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
     private sealed record SnapshotRow
@@ -335,6 +578,16 @@ public partial class MainWindow : Window
         public DateTimeOffset CreatedAt { get; init; }
         public int IconCount { get; init; }
         public string GridLabel { get; init; } = "";
+        public string ModeOverrideLabel { get; init; } = "";
         public string TopologyKey { get; init; } = "";
+    }
+
+    private sealed record EditorRow
+    {
+        public int Index { get; init; }
+        public string Name { get; init; } = "";
+        public string Suffix { get; init; } = "";
+        public int Column { get; init; }
+        public int Row { get; init; }
     }
 }

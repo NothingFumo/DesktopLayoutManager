@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using DesktopLayoutManager.App.Controls;
 using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.IconLayouts;
@@ -13,12 +12,13 @@ using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
+/// <summary>
+/// 字节编辑页（画布全屏）：载入 IconLayouts → 画布即桌面。
+/// 拖拽移动（Alt+交换）、双击改名、方向键微调、行内所有操作实时写字节，Ctrl+Z 会话撤销。
+/// </summary>
 public sealed partial class HexEditorPage : Page
 {
-    private sealed record RecordRow(int Index, string Name, string ColumnText, string RowText, ImageSource? Icon, bool IsDirty, IconKind Kind);
-
     private readonly IconImageService _icons;
-    private readonly ObservableCollection<RecordRow> _rows = [];
     private IconLayoutsEditor? _editor;
 
     // 变更追踪
@@ -26,22 +26,15 @@ public sealed partial class HexEditorPage : Page
     private readonly HashSet<int> _dirtyIndices = [];
     private readonly Stack<string> _opKinds = [];
 
-    // hex 分段
-    private readonly List<(int RecordIndex, int Start, int Length)> _recordRanges = [];
-
     public HexEditorPage()
     {
         InitializeComponent();
         _icons = new IconImageService(DispatcherQueue);
-        RecordsList.ItemsSource = _rows;
         HexCanvas.IconDropped += OnIconDropped;
         HexCanvas.IconSwapRequested += OnIconSwapRequested;
         HexCanvas.NudgeRequested += OnNudgeRequested;
         HexCanvas.RenameRequested += OnRenameRequested;
-        HexCanvas.SelectionChanged += OnCanvasSelectionChanged;
-        HexViewer.ByteRangeClicked += OnByteRangeClicked;
         SizeChanged += (_, _) => HexCanvas.FitToView();
-        PanelTabs.SelectedIndex = 0;
     }
 
     // ---------- 载入与渲染 ----------
@@ -54,7 +47,8 @@ public sealed partial class HexEditorPage : Page
             _editor.ClearUndo();
             _opKinds.Clear();
             _dirtyIndices.Clear();
-            _originalRecords = _editor.Data.Records.Select(r => (r.Name, CoordOf(r.Index).Col, CoordOf(r.Index).Row)).ToArray();
+            _originalRecords = _editor.Data.Records
+                .Select(r => (r.Name, CoordOf(r.Index).Col, CoordOf(r.Index).Row)).ToArray();
             EmptyState.Visibility = Visibility.Collapsed;
             HexBox.Text = _editor.ToHex();
             RefreshAll();
@@ -92,7 +86,6 @@ public sealed partial class HexEditorPage : Page
         GridBox.Text = _editor.Data.Grid?.Label.Replace("x", "x") ?? "";
         HexBox.Text = _editor.ToHex();
 
-        // 画布
         HexCanvas.GridColumns = Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
         HexCanvas.GridRows = Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
         var items = new List<IconCanvasItem>(_editor.Data.Records.Count);
@@ -105,89 +98,6 @@ public sealed partial class HexEditorPage : Page
 
         HexCanvas.Rebuild(items);
         HexCanvas.FitToView();
-
-        RefreshRows();
-        RefreshHexViewer();
-    }
-
-    private void RefreshRows()
-    {
-        if (_editor == null)
-        {
-            return;
-        }
-
-        string search = SearchBox.Text?.Trim() ?? "";
-        var rows = _editor.Data.Records.Select((r, i) => new RecordRow(
-            r.Index, r.Name,
-            CoordOf(r.Index).Col.ToString(),
-            CoordOf(r.Index).Row.ToString(),
-            null,
-            _dirtyIndices.Contains(r.Index),
-            r.Kind)).ToList();
-
-        // 图标缩略图（异步，逐项）
-        _ = LoadRowIconsAsync(rows);
-
-        var filtered = rows
-            .Where(r => search.Length == 0 || r.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
-            .Where(r => FilterAll.IsChecked == true
-                || (FilterFolder.IsChecked == true && r.Kind == IconKind.Folder)
-                || (FilterSpecial.IsChecked == true && r.Kind == IconKind.Special)
-                || (FilterDirty.IsChecked == true && r.IsDirty))
-            .ToList();
-
-        _rows.Clear();
-        foreach (var r in filtered)
-        {
-            _rows.Add(r);
-        }
-    }
-
-    private async Task LoadRowIconsAsync(List<RecordRow> rows)
-    {
-        foreach (var row in rows)
-        {
-            if (row.Icon != null)
-            {
-                continue;
-            }
-
-            var icon = await _icons.GetIconAsync(row.Name);
-            var idx = _rows.ToList().FindIndex(x => x.Index == row.Index);
-            if (idx >= 0)
-            {
-                var updated = row with { Icon = icon };
-                _rows[idx] = updated;
-            }
-        }
-    }
-
-    private void RefreshHexViewer()
-    {
-        if (_editor == null)
-        {
-            return;
-        }
-
-        // 分段：文件头 / 每条记录 / 尾部（记录结束到末尾）
-        var segments = new List<HexSegment>
-        {
-            new("文件头", 0, IconLayoutsParser.RecordsOffset, Color.FromArgb(255, 128, 128, 128))
-        };
-        _recordRanges.Clear();
-        int pos = IconLayoutsParser.RecordsOffset;
-        for (int i = 0; i < _editor.Data.Records.Count; i++)
-        {
-            var r = _editor.Data.Records[i];
-            int size = 2 * (r.Name.Length + 4) + 8;
-            _recordRanges.Add((i, pos, size));
-            segments.Add(new HexSegment($"记录{i}", pos, size, Color.FromArgb(255, 0, 120, 212)));
-            pos += size;
-        }
-
-        segments.Add(new HexSegment("尾部", pos, Math.Max(_editor.Bytes.Length - pos, 0), Color.FromArgb(255, 150, 90, 180)));
-        HexViewer.SetBytes(_editor.Bytes, segments);
     }
 
     // ---------- 画布事件 ----------
@@ -278,51 +188,6 @@ public sealed partial class HexEditorPage : Page
         }
     }
 
-    private void OnCanvasSelectionChanged(string? name)
-    {
-        if (name == null || _editor == null)
-        {
-            return;
-        }
-
-        // 联动：列表滚动到该项 + hex 高亮记录区间
-        int index = FindIndexByName(name);
-        if (index < 0)
-        {
-            return;
-        }
-
-        var row = _rows.FirstOrDefault(r => r.Index == index);
-        if (row != null)
-        {
-            RecordsList.ScrollIntoView(row);
-            RecordsList.SelectedItem = row;
-        }
-
-        var range = _recordRanges.FirstOrDefault(r => r.RecordIndex == index);
-        if (range != default)
-        {
-            HexViewer.HighlightRange(range.Start, range.Length);
-        }
-    }
-
-    private void OnByteRangeClicked(int offset, int length)
-    {
-        if (_editor == null)
-        {
-            return;
-        }
-
-        var range = _recordRanges.FirstOrDefault(r => offset >= r.Start && offset < r.Start + r.Length);
-        if (range == default)
-        {
-            return;
-        }
-
-        var record = _editor.Data.Records[range.RecordIndex];
-        HexCanvas.SelectItem(record.Name);
-    }
-
     private int FindIndexByName(string name)
     {
         if (_editor == null)
@@ -360,41 +225,6 @@ public sealed partial class HexEditorPage : Page
         return -1;
     }
 
-    // ---------- 排序拖拽 ----------
-
-    private void RecordsList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
-    {
-        if (_editor == null || args.Items.FirstOrDefault() is not RecordRow moved)
-        {
-            return;
-        }
-
-        try
-        {
-            int newIndex = _rows.IndexOf(moved);
-            int oldIndex = moved.Index;
-            if (oldIndex != newIndex)
-            {
-                var result = _editor.MoveRecord(oldIndex, newIndex);
-                RecordOp("移动", oldIndex, newIndex);
-                AfterOp(result.Summary);
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowStatus($"移动失败：{ex.Message}", true);
-            RefreshAll();
-        }
-    }
-
-    private void RecordsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (RecordsList.SelectedItem is RecordRow row && _editor != null && row.Index < _editor.Data.Records.Count)
-        {
-            HexCanvas.SelectItem(_editor.Data.Records[row.Index].Name);
-        }
-    }
-
     // ---------- 变更追踪 ----------
 
     private void RecordOp(string kind, params int[] indices)
@@ -424,7 +254,6 @@ public sealed partial class HexEditorPage : Page
             }
         }
 
-        // 结构变化（增删）视为全部已修改
         if (_editor.Data.Records.Count != _originalRecords.Length)
         {
             for (int i = 0; i < _editor.Data.Records.Count; i++)
@@ -616,7 +445,6 @@ public sealed partial class HexEditorPage : Page
             return;
         }
 
-        // 写回前变更摘要
         var summary = BuildChangeSummary();
         var dialog = new ContentDialog
         {
@@ -653,20 +481,10 @@ public sealed partial class HexEditorPage : Page
         if (counts.TryGetValue("改名", out int r)) parts.Add($"{r} 条改名");
         if (counts.TryGetValue("新增", out int a)) parts.Add($"{a} 条新增");
         if (counts.TryGetValue("删除", out int d)) parts.Add($"{d} 条删除");
-        if (counts.TryGetValue("移动", out int m)) parts.Add($"{m} 次排序");
         if (counts.TryGetValue("网格", out int g)) parts.Add($"{g} 次网格调整");
         if (counts.TryGetValue("原始编辑", out int raw)) parts.Add($"{raw} 次原始编辑");
         return parts.Count > 0 ? string.Join("、", parts) : "无变更";
     }
-
-    private void PanelToggle_Click(object sender, RoutedEventArgs e)
-    {
-        PanelTabs.Visibility = PanelToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshRows();
-
-    private void Filter_Changed(object sender, RoutedEventArgs e) => RefreshRows();
 
     private void RequireEditor()
     {

@@ -13,10 +13,10 @@ namespace DesktopLayoutManager.App.Services;
 /// </summary>
 public sealed class IconImageService
 {
-    private const uint ShgfiIcon = 0x000000100;
-    private const uint ShgfiLargeIcon = 0x000000000;
-    private const uint ShgsiIcon = 0x000000100;
+    private const uint ShgfiSysIconIndex = 0x000004000;
+    private const uint ShgsiSysIconIndex = 0x000004000;
     private const uint ShgsiLargeIcon = 0x000000000;
+    private const uint IldTransparent = 0x00000001;
 
     // SHSTOCKICONID
     private const uint SiconComputer = 0x0003;
@@ -51,14 +51,22 @@ public sealed class IconImageService
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, out Shfileinfo psfi,
+    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref Shfileinfo psfi,
         uint cbFileInfo, uint uFlags);
 
     [DllImport("shell32.dll")]
     private static extern int SHGetStockIconInfo(uint siid, uint uFlags, ref ShstockiconInfo psii);
 
+    [DllImport("shell32.dll")]
+    private static extern int SHGetImageList(int iImageList, ref Guid riid, out IntPtr ppv);
+
+    [DllImport("comctl32.dll")]
+    private static extern IntPtr ImageList_GetIcon(IntPtr himl, int i, uint flags);
+
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    private static readonly Guid IidIImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950"); // 不再直接 ref
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShstockiconInfo
@@ -155,7 +163,11 @@ public sealed class IconImageService
         }
     }
 
-    /// <summary>提取图标句柄；失败返回 IntPtr.Zero。</summary>
+    /// <summary>
+    /// 提取图标句柄（系统图像列表，与桌面 ListView 完全一致）：
+    /// 文件/快捷方式走 SHGetFileInfo(SHGFI_SYSICONINDEX)，系统项走 SHGetStockIconInfo(SHGSI_SYSICONINDEX)，
+    /// 索引统一映射到 SHIL_LARGE 系统图像列表取图标。
+    /// </summary>
     private static IntPtr ExtractIcon(string name)
     {
         if (StockIconIds.TryGetValue(name, out uint stockId))
@@ -165,7 +177,10 @@ public sealed class IconImageService
                 cbSize = (uint)Marshal.SizeOf<ShstockiconInfo>(),
                 szPath = "" // 避免 null 字符串封送导致 E_INVALIDARG
             };
-            return SHGetStockIconInfo(stockId, ShgsiIcon | ShgsiLargeIcon, ref info) == 0 ? info.hIcon : IntPtr.Zero;
+            if (SHGetStockIconInfo(stockId, ShgsiSysIconIndex | ShgsiLargeIcon, ref info) == 0)
+            {
+                return SystemImageListIcon(info.iSysImageIndex);
+            }
         }
 
         // 名称 → 桌面完整路径（图标可能位于用户桌面或公共桌面；补 .lnk/.url 候选）
@@ -179,17 +194,31 @@ public sealed class IconImageService
         ];
         foreach (var candidate in candidates)
         {
-            IntPtr result = SHGetFileInfo(candidate, 0, out fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiIcon | ShgfiLargeIcon);
-            if (result != IntPtr.Zero)
+            if (SHGetFileInfo(candidate, 0, ref fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiSysIconIndex) != IntPtr.Zero)
             {
-                return fi.hIcon;
+                return SystemImageListIcon(fi.iIcon);
             }
         }
 
         // 兜底：按扩展名的通用图标
-        return SHGetFileInfo(name, 0, out fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiIcon | ShgfiLargeIcon) == IntPtr.Zero
-            ? IntPtr.Zero
-            : fi.hIcon;
+        if (SHGetFileInfo(name, 0, ref fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiSysIconIndex) != IntPtr.Zero)
+        {
+            return SystemImageListIcon(fi.iIcon);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>系统图像列表（SHIL_LARGE，32x32，桌面标准）取图标。</summary>
+    private static IntPtr SystemImageListIcon(int index)
+    {
+        Guid iid = IidIImageList;
+        if (SHGetImageList(0 /*SHIL_LARGE*/, ref iid, out IntPtr list) != 0 || list == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        return ImageList_GetIcon(list, index, IldTransparent);
     }
 
     public void Clear() => _cache.Clear();

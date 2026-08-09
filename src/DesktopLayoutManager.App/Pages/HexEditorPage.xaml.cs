@@ -143,8 +143,9 @@ public sealed partial class HexEditorPage : Page
         HexCanvas.GridColumns = gridCols;
         HexCanvas.GridRows = gridRows;
 
+        int loadedIcons = items.Count(i => i.Icon != null);
         InfoText.Text = realGeometry != null
-            ? $"{_editor.Data.Records.Count} 条记录 · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 与桌面一致 {syncCount} 条 · 已修改 {_dirtyIndices.Count} 条"
+            ? $"{_editor.Data.Records.Count} 条记录 · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 桌面网格 {HexCanvas.GridColumns}x{HexCanvas.GridRows} · 一致 {syncCount} 条 · 图标 {loadedIcons}/{items.Count} · 已修改 {_dirtyIndices.Count} 条"
             : $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条（桌面不可读）";
 
 

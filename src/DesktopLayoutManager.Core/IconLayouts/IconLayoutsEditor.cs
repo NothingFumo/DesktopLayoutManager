@@ -21,6 +21,8 @@ public sealed class IconLayoutsEditor
 
     private byte[] _bytes;
     private IconLayoutsData _data;
+    private readonly Stack<byte[]> _undoStack = new();
+    private const int MaxUndoEntries = 64;
 
     public IconLayoutsEditor(ShellBagStore shellBag, BackupService backup, byte[] initialBytes)
     {
@@ -33,6 +35,25 @@ public sealed class IconLayoutsEditor
     public byte[] Bytes => _bytes;
 
     public IconLayoutsData Data => _data;
+
+    /// <summary>会话撤销栈中可回退的步数。</summary>
+    public int UndoCount => _undoStack.Count;
+
+    /// <summary>回退上一步操作（会话内多步撤销）。</summary>
+    public EditorResult Undo()
+    {
+        if (_undoStack.Count == 0)
+        {
+            throw new InvalidOperationException("没有可撤销的操作。");
+        }
+
+        var previous = _undoStack.Pop();
+        _bytes = previous;
+        _data = IconLayoutsParser.Parse(previous);
+        return new EditorResult(previous, "撤销");
+    }
+
+    public void ClearUndo() => _undoStack.Clear();
 
     public static IconLayoutsEditor FromRegistry(ShellBagStore shellBag, BackupService backup)
     {
@@ -161,9 +182,29 @@ public sealed class IconLayoutsEditor
 
     private EditorResult Apply(byte[] bytes, string summary)
     {
+        if (!bytes.AsSpan().SequenceEqual(_bytes.AsSpan()))
+        {
+            _undoStack.Push(_bytes);
+            if (_undoStack.Count > MaxUndoEntries)
+            {
+                TrimUndoStack();
+            }
+        }
+
         _bytes = bytes;
         _data = IconLayoutsParser.Parse(bytes);
         return new EditorResult(bytes, summary);
+    }
+
+    private void TrimUndoStack()
+    {
+        // Stack 枚举自顶向下（最新优先）：取最新 MaxUndoEntries 条后逆序压回，保持最新在顶
+        var keep = _undoStack.Take(MaxUndoEntries).Reverse().ToList();
+        _undoStack.Clear();
+        foreach (var b in keep)
+        {
+            _undoStack.Push(b);
+        }
     }
 
     private int GridRows() => Math.Max(_data.Grid?.Rows ?? 0, 1);

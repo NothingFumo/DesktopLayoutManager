@@ -1,0 +1,9 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+
+# 构建输出
+artifacts/
+publish/

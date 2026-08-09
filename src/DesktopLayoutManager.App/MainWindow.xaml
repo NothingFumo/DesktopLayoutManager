@@ -26,7 +26,7 @@
                     <FontIcon Glyph="&#xE975;"/>
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Tag="HexEditor" Content="字节编辑">
+            <NavigationViewItem Tag="HexEditor" Content="布局编辑">
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE943;"/>
                 </NavigationViewItem.Icon>

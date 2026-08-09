@@ -50,6 +50,8 @@ public sealed partial class HexEditorPage : Page
                 .Select(r => (r.Name, CoordOf(r.Index).Col, CoordOf(r.Index).Row)).ToArray();
             EmptyState.Visibility = Visibility.Collapsed;
             HexBox.Text = _editor.ToHex();
+            ApplyButton.IsEnabled = true;
+            UndoApplyButton.IsEnabled = AppServices.Undo.Exists;
             RefreshAll();
         }
         catch (Exception ex)
@@ -100,7 +102,7 @@ public sealed partial class HexEditorPage : Page
                 var cell = realGeometry.CellAt(icon.X, icon.Y, 200, 200);
                 if (cell != null)
                 {
-                    liveCells[icon.Name] = cell.Value;
+                    liveCells[NameNormalizer.Normalize(icon.Name)] = cell.Value;
                 }
             }
         }
@@ -116,8 +118,9 @@ public sealed partial class HexEditorPage : Page
         {
             var (col, row) = CoordOf(r.Index);
             var image = await _icons.GetIconAsync(r.Name);
-            bool missing = realGeometry != null && !liveCells.ContainsKey(r.Name);
-            bool outOfSync = !missing && liveCells.TryGetValue(r.Name, out var liveCell)
+            string key = NameNormalizer.Normalize(r.Name);
+            bool missing = realGeometry != null && !liveCells.ContainsKey(key);
+            bool outOfSync = !missing && liveCells.TryGetValue(key, out var liveCell)
                              && (liveCell.Col != col || liveCell.Row != row);
             if (!missing && !outOfSync)
             {
@@ -125,7 +128,7 @@ public sealed partial class HexEditorPage : Page
             }
 
             // 位置 = 桌面实况；二进制旧坐标不一致时紫色标记
-            var (placeCol, placeRow) = missing ? (col, row) : liveCells[r.Name];
+            var (placeCol, placeRow) = missing ? (col, row) : liveCells[key];
             items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
                 IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index), OutOfSync: outOfSync));
         }
@@ -447,9 +450,9 @@ public sealed partial class HexEditorPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = "实验性写入",
-            Content = $"变更摘要：{summary}\n\n将把编辑后的字节写回注册表 IconLayouts（自动备份原值）。\n该格式未公开，Explorer 可能忽略或覆盖写回值。继续？",
-            PrimaryButtonText = "写回",
+            Title = "存档到注册表",
+            Content = $"变更摘要：{summary}\n\n将编辑后的字节写入注册表 IconLayouts（自动备份原值）。\n注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请用「应用到桌面」。继续？",
+            PrimaryButtonText = "存档",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
         };
@@ -482,6 +485,75 @@ public sealed partial class HexEditorPage : Page
         if (counts.TryGetValue("网格", out int g)) parts.Add($"{g} 次网格调整");
         if (counts.TryGetValue("原始编辑", out int raw)) parts.Add($"{raw} 次原始编辑");
         return parts.Count > 0 ? string.Join("、", parts) : "无变更";
+    }
+
+    /// <summary>把编辑结果应用到桌面：按名称（归一化）匹配，像素 = 桌面几何映射。</summary>
+    private void Apply_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
+        try
+        {
+            // 应用前保存撤销现场
+            AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
+            UndoApplyButton.IsEnabled = true;
+
+            var live = AppServices.ListView.ReadIcons();
+            var geometry = LayoutGeometryCalculator.FromIcons(live);
+            var liveIndex = live.ToDictionary(
+                i => NameNormalizer.Normalize(i.Name), i => i.Index, StringComparer.OrdinalIgnoreCase);
+
+            int applied = 0, missing = 0;
+            foreach (var r in _editor.Data.Records)
+            {
+                var (col, row) = CoordOf(r.Index);
+                var px = geometry.CellRect(col, row);
+                if (liveIndex.TryGetValue(NameNormalizer.Normalize(r.Name), out int index))
+                {
+                    AppServices.ListView.SetPosition(index, (int)px.X, (int)px.Y);
+                    applied++;
+                }
+                else
+                {
+                    missing++;
+                }
+            }
+
+            AppServices.History.Append($"布局编辑应用：{applied} 个图标到位，{missing} 个缺失");
+            ShowStatus($"已应用 {applied} 个图标到桌面（缺失 {missing}）");
+            RefreshAll(); // 重读桌面，一致数刷新
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"应用失败：{ex.Message}", true);
+        }
+    }
+
+    /// <summary>撤销上次应用（恢复应用前的桌面现场）。</summary>
+    private void UndoApply_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var undo = AppServices.Undo.Load();
+            if (undo == null)
+            {
+                return;
+            }
+
+            var result = AppServices.Restore.Restore(undo.Layout);
+            AppServices.Undo.Clear();
+            UndoApplyButton.IsEnabled = false;
+            AppServices.History.Append($"已撤销上次应用：{result.RestoredCount} 个图标复位");
+            ShowStatus($"已撤销应用（复位 {result.RestoredCount} 个图标）");
+            RefreshAll();
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"撤销应用失败：{ex.Message}", true);
+        }
     }
 
     private void RequireEditor()

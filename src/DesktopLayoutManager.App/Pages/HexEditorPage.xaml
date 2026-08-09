@@ -10,11 +10,14 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
             <Button Content="载入当前 IconLayouts" Click="Load_Click"/>
             <Button x:Name="UndoButton" Content="撤销 (Ctrl+Z)" Click="Undo_Click" IsEnabled="False"/>
+            <Button x:Name="ApplyButton" Content="应用到桌面" Click="Apply_Click" IsEnabled="False"/>
+            <Button x:Name="UndoApplyButton" Content="撤销上次应用" Click="UndoApply_Click" IsEnabled="False"/>
             <TextBlock x:Name="InfoText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
 
@@ -33,12 +36,18 @@
             <Button Content="应用网格" Click="SetGrid_Click"/>
         </StackPanel>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
-            <TextBox x:Name="HexBox" Width="420" FontFamily="Consolas" PlaceholderText="原始十六进制（空格忽略）"/>
-            <Button Content="应用原始编辑" Click="EditRaw_Click"/>
-            <Button Content="写回注册表（自动备份）" Click="Write_Click"/>
-            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorSuccessBrush}"/>
-        </StackPanel>
+        <Expander Grid.Row="3" Header="高级（原始字节 / 存档）" HorizontalAlignment="Stretch" IsExpanded="False">
+            <StackPanel Spacing="8" Margin="0,8,0,4">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="HexBox" Width="420" FontFamily="Consolas" PlaceholderText="原始十六进制（空格忽略）"/>
+                    <Button Content="应用原始编辑" Click="EditRaw_Click"/>
+                </StackPanel>
+                <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="存档：把编辑结果写入注册表 IconLayouts。注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请使用「应用到桌面」。" FontSize="12"/>
+                <Button Content="存档到注册表（自动备份）" Click="Write_Click" HorizontalAlignment="Left"/>
+            </StackPanel>
+        </Expander>
+        <TextBlock x:Name="StatusText" Grid.Row="4" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorSuccessBrush}" Margin="0,4,0,0"/>
 
         <!-- 空状态卡片 -->
         <Border x:Name="EmptyState" Grid.Row="1" Grid.RowSpan="3" Background="{ThemeResource LayerFillColorDefaultBrush}"
@@ -46,12 +55,11 @@
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="440">
                 <FontIcon Glyph="&#xE943;" FontSize="48" HorizontalAlignment="Center"
                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                <TextBlock Text="IconLayouts 字节编辑" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
+                <TextBlock Text="布局编辑" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
                 <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            HorizontalAlignment="Center" TextAlignment="Center">
-                    载入注册表中的 IconLayouts 后，画布即桌面：拖拽图标调整位置（目标格高亮，Alt+拖拽交换）、
-                    双击改名、点击选中后用方向键微调（Shift ×10）、拖拽中靠近边缘自动滚动。
-                    所有操作实时反映到字节，Ctrl+Z 逐步撤销。
+                    载入后画布与桌面 1:1 对照：拖拽图标调整位置（Alt+拖拽交换）、双击改名、增删记录。
+                    编辑界面所见即所得；点「应用到桌面」才把布局写入桌面，Ctrl+Z 逐步撤销。
                 </TextBlock>
                 <Button Content="载入当前 IconLayouts" HorizontalAlignment="Center" Click="Load_Click"/>
             </StackPanel>

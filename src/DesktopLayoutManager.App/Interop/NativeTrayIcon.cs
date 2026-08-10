@@ -3,7 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace DesktopLayoutManager.App.Interop;
 
-/// <summary>Win32 托盘图标（Shell_NotifyIcon），不依赖 WinForms。</summary>
+/// <summary>
+/// Win32 托盘图标（Shell_NotifyIcon），不依赖 WinForms。
+/// 托盘窗口运行在独立 STA 线程：窗口过程与 TrackPopupMenu 模态循环与 WinUI 输入系统完全隔离
+/// （WinUI 3 UI 线程窗口过程内直接弹出菜单会死锁/崩溃）；菜单点击回调转发回 UI 线程。
+/// </summary>
 public sealed class NativeTrayIcon : IDisposable
 {
     private const uint WmApp = 0x8000;
@@ -17,6 +21,7 @@ public sealed class NativeTrayIcon : IDisposable
     private const uint WmLButtonUp = 0x0202;
     private const uint WmRButtonUp = 0x0205;
     private const uint WmCommand = 0x0111;
+    private const uint WmClose = 0x0010;
     private const uint TpmRightAlign = 0x0008;
     private const uint TpmBottomAlign = 0x0020;
     private const uint TpmNonotify = 0x0080;
@@ -84,11 +89,11 @@ public sealed class NativeTrayIcon : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern ushort RegisterClassW(ref WndClass lpWndClass);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr CreatePopupMenu();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool InsertMenuW(IntPtr hMenu, uint uPosition, uint uFlags, uint uIdNewItem, string lpNewItem);
+    private static extern bool InsertMenuW(IntPtr hMenu, uint uPosition, uint uFlags, IntPtr uIdNewItem, string? lpNewItem);
 
     [DllImport("user32.dll")]
     private static extern bool SetMenuDefaultItem(IntPtr hMenu, uint uItem, uint fByPos);
@@ -113,6 +118,36 @@ public sealed class NativeTrayIcon : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMessageW(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    private static extern bool TranslateMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessageW(ref MSG lpMsg);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int nExitCode);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WndClass
@@ -142,20 +177,38 @@ public sealed class NativeTrayIcon : IDisposable
     private const uint MsgTrayCallback = WmUser + 1;
 
     private readonly WndProc _wndProc;
-    private readonly IntPtr _hWnd;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _uiDispatcher;
+    private readonly Thread _trayThread;
+    private readonly ManualResetEvent _ready = new(false);
+    private IntPtr _hWnd;
     private NotifyIconData _nid;
     private IntPtr _hIcon;
     private bool _disposed;
 
-    /// <summary>托盘菜单项点击回调：(id, checked?)</summary>
+    /// <summary>托盘菜单项点击回调：(id, checked?)（在 UI 线程触发）。</summary>
     public Action<int, bool?>? MenuClicked;
 
-    /// <summary>右键时提供菜单项（在窗口过程上下文中同步弹出）。</summary>
+    /// <summary>右键时提供菜单项（在托盘线程调用，需线程安全）。</summary>
     public Func<IReadOnlyList<MenuItem>>? MenuProvider;
 
     public NativeTrayIcon()
     {
+        // UI 线程的 DispatcherQueue：菜单点击回调转发回 UI 线程
+        _uiDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         _wndProc = WndProcHandler;
+        _trayThread = new Thread(TrayThreadMain)
+        {
+            IsBackground = true,
+            Name = "DesktopLayoutManagerTray"
+        };
+        _trayThread.SetApartmentState(ApartmentState.STA);
+        _trayThread.Start();
+        _ready.WaitOne(5000); // 等待托盘窗口创建完成
+    }
+
+    /// <summary>托盘线程入口：注册类 → 创建窗口 → 托盘图标 → 消息循环。</summary>
+    private void TrayThreadMain()
+    {
         var hInstance = Process.GetCurrentProcess().Handle;
         var wc = new WndClass
         {
@@ -177,6 +230,7 @@ public sealed class NativeTrayIcon : IDisposable
         {
             _hIcon = LoadIconW(IntPtr.Zero, new IntPtr(32512));
         }
+
         _nid = new NotifyIconData
         {
             cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),
@@ -188,6 +242,15 @@ public sealed class NativeTrayIcon : IDisposable
             szTip = "DesktopLayoutManager"
         };
         Shell_NotifyIconW(NimAdd, ref _nid);
+
+        _ready.Set();
+
+        // 消息循环（独立线程，与 WinUI 输入完全隔离）
+        while (GetMessageW(out var msg, IntPtr.Zero, 0, 0))
+        {
+            TranslateMessage(ref msg);
+            DispatchMessageW(ref msg);
+        }
     }
 
     public void SetTooltip(string text)
@@ -196,7 +259,7 @@ public sealed class NativeTrayIcon : IDisposable
         Shell_NotifyIconW(NimModify, ref _nid);
     }
 
-    /// <summary>显示气泡通知。</summary>
+    /// <summary>显示气泡通知（任意线程可调用）。</summary>
     public void ShowBalloon(string title, string text, bool isError = false)
     {
         _nid.uFlags |= 0x00000010; // NIF_INFO
@@ -207,7 +270,7 @@ public sealed class NativeTrayIcon : IDisposable
         _nid.uFlags &= 0xFFFFFFEFu; // 清 NIF_INFO
     }
 
-    /// <summary>弹出上下文菜单（右键回调内调用）。</summary>
+    /// <summary>弹出上下文菜单（托盘线程内调用：模态循环与 WinUI 隔离，不会死锁）。</summary>
     public void ShowMenu(IReadOnlyList<MenuItem> items)
     {
         GetCursorPos(out var pt);
@@ -222,7 +285,10 @@ public sealed class NativeTrayIcon : IDisposable
             if (cmd != 0)
             {
                 var item = FindItem(items, cmd);
-                MenuClicked?.Invoke((int)cmd, item?.IsChecked);
+                // 回调转发回 UI 线程（App 侧可安全操作窗口/页面）
+                var clicked = MenuClicked;
+                var isChecked = item?.IsChecked;
+                _uiDispatcher.TryEnqueue(() => clicked?.Invoke((int)cmd, isChecked));
             }
         }
         finally
@@ -238,7 +304,7 @@ public sealed class NativeTrayIcon : IDisposable
         {
             if (item.IsSeparator)
             {
-                InsertMenuW(menu, 0xFFFFFFFFu, MfSeparator, 0u, null);
+                InsertMenuW(menu, 0xFFFFFFFFu, MfSeparator, IntPtr.Zero, null);
                 continue;
             }
 
@@ -257,20 +323,17 @@ public sealed class NativeTrayIcon : IDisposable
                 var sub = CreatePopupMenu();
                 BuildMenu(sub, item.Children);
                 item.SubMenuHandle = sub;
-                InsertMenuW(menu, 0xFFFFFFFFu, flags | MfPopup, id, item.Text);
+                // MF_POPUP：uIdNewItem = 子菜单句柄（UINT_PTR，64 位不可截断）
+                InsertMenuW(menu, 0xFFFFFFFFu, flags | MfPopup, sub, item.Text);
                 item.Id = id++;
-                SetSubMenu(menu, item.Id, sub);
             }
             else
             {
-                InsertMenuW(menu, 0xFFFFFFFFu, flags, id, item.Text);
+                InsertMenuW(menu, 0xFFFFFFFFu, flags, new IntPtr(id), item.Text);
                 item.Id = id++;
             }
         }
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool SetSubMenu(IntPtr hMenu, uint uItem, IntPtr hSubMenu);
 
     private static MenuItem? FindItem(IReadOnlyList<MenuItem> items, uint id)
     {
@@ -299,13 +362,21 @@ public sealed class NativeTrayIcon : IDisposable
             {
                 if (MenuProvider != null)
                 {
+                    // 托盘线程内直接弹出（模态循环在本线程，与 WinUI 输入隔离）
                     ShowMenu(MenuProvider());
                 }
             }
             else if (l == WmLButtonUp)
             {
-                MenuClicked?.Invoke(0, null); // 主动作
+                var clicked = MenuClicked;
+                _uiDispatcher.TryEnqueue(() => clicked?.Invoke(0, null)); // 主动作
             }
+        }
+        else if (msg == WmClose)
+        {
+            DestroyWindow(hWnd);
+            PostQuitMessage(0);
+            return IntPtr.Zero;
         }
 
         return DefWindowProcW(hWnd, msg, wParam, lParam);
@@ -319,10 +390,24 @@ public sealed class NativeTrayIcon : IDisposable
         }
 
         _disposed = true;
-        Shell_NotifyIconW(NimDelete, ref _nid);
-        if (_hIcon != IntPtr.Zero)
+        try
         {
-            DestroyIcon(_hIcon);
+            Shell_NotifyIconW(NimDelete, ref _nid);
+            if (_hIcon != IntPtr.Zero)
+            {
+                DestroyIcon(_hIcon);
+                _hIcon = IntPtr.Zero;
+            }
+
+            if (_hWnd != IntPtr.Zero)
+            {
+                PostMessageW(_hWnd, WmClose, IntPtr.Zero, IntPtr.Zero); // 退出托盘线程消息循环
+                _trayThread.Join(2000);
+            }
+        }
+        catch
+        {
+            // 清理失败不阻塞进程退出
         }
     }
 }

@@ -222,7 +222,7 @@ public sealed partial class IconManagerPage : Page
 
         var result = AppServices.Visibility.Hide(selected.Select(r => r.FullPath).ToList());
         AppServices.History.Append($"图标管理：隐藏 {result.Success} 个" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）" : ""));
-        ShowStatus($"已隐藏 {result.Success} 个图标" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : ""));
+        ShowStatus($"已隐藏 {result.Success} 个图标" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
         RefreshAll();
     }
 
@@ -237,7 +237,7 @@ public sealed partial class IconManagerPage : Page
 
         var result = AppServices.Visibility.Show(selected.Select(r => r.FullPath).ToList());
         AppServices.History.Append($"图标管理：显示 {result.Success} 个" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）" : ""));
-        ShowStatus($"已显示 {result.Success} 个图标（位置已还原）" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : ""));
+        ShowStatus($"已显示 {result.Success} 个图标（位置已还原）" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
         RefreshAll();
     }
 

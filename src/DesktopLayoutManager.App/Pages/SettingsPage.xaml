@@ -22,7 +22,7 @@
             <StackPanel Spacing="10">
                 <TextBlock Text="守护与启动" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                 <StackPanel Spacing="8">
-                    <ToggleSwitch x:Name="GuardSwitch" Header="自动守护（拓扑变化后自动恢复）" OnContent="已启用" OffContent="已停用"/>
+                    <ToggleSwitch x:Name="GuardSwitch" Header="启动时自动运行守护（拓扑变化后自动恢复）" OnContent="已启用" OffContent="已停用"/>
                     <ToggleSwitch x:Name="AutoStartSwitch" Header="开机自启（托盘运行）" OnContent="已启用" OffContent="已停用"/>
                     <Button Content="保存" Click="Save_Click" HorizontalAlignment="Left"/>
                 </StackPanel>

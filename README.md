@@ -1,5 +1,7 @@
 # DesktopLayoutManager — 桌面图标布局守护
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 <p align="center">
   <img src="assets/app-icon.png" width="320" alt="DesktopLayoutManager 图标"/>
 </p>

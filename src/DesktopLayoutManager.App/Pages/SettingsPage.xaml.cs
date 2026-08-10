@@ -66,6 +66,10 @@ public sealed partial class SettingsPage : Page
     {
         AppServices.Settings.FirstRunDone = false;
         AppServices.Settings.Save();
-        AppServices.History.Append("已重置首启引导标记");
+        AppServices.History.Append("已重置首启引导标记并重新打开引导");
+        if (App.Current is App app)
+        {
+            app.ShowFirstRunWizardPublic();
+        }
     }
 }

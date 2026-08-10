@@ -454,6 +454,9 @@ public partial class App : Application
         _window.Activate();
     }
 
+    /// <summary>重新运行首启引导（设置页入口；与启动条件无关，任何时候可重放）。</summary>
+    public void ShowFirstRunWizardPublic() => _ = ShowFirstRunWizardAsync();
+
     private async Task ShowFirstRunWizardAsync()
     {
         if (_window?.Content is not FrameworkElement root)

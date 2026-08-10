@@ -44,6 +44,22 @@ public sealed class SnapshotStore
 
     public Snapshot? Load(string id) => List().FirstOrDefault(s => s.Id == id);
 
+    /// <summary>从任意路径加载快照 JSON（CLI --restore 用）。</summary>
+    public static Snapshot? LoadFromFile(string path) => TryLoad(path);
+
+    /// <summary>序列化快照并写入指定路径（CLI --capture 用；与快照目录格式一致）。</summary>
+    public static void SaveToFile(string path, Snapshot snapshot)
+    {
+        string? directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var json = JsonSerializer.Serialize(snapshot with { SourceFile = path }, JsonOptions);
+        File.WriteAllText(path, json);
+    }
+
     public string Save(Snapshot snapshot)
     {
         var path = Path.Combine(_directory, $"snapshot-{snapshot.CreatedAt:yyyyMMdd-HHmmss}-{snapshot.Id[..8]}.json");

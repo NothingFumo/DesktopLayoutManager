@@ -210,13 +210,15 @@ public sealed class NativeTrayIcon : IDisposable
         Shell_NotifyIconW(NimModify, ref _nid);
     }
 
-    /// <summary>显示气泡通知（任意线程可调用）。</summary>
+    /// <summary>显示气泡通知（任意线程可调用；自定义应用图标）。</summary>
     public void ShowBalloon(string title, string text, bool isError = false)
     {
         _nid.uFlags |= 0x00000010; // NIF_INFO
         _nid.szInfoTitle = title;
         _nid.szInfo = text;
-        _nid.dwInfoFlags = (uint)(isError ? 0x00000003 : 0x00000001); // NIIF_ERROR : NIIF_INFO
+        // NIIF_USER(0x4) + hBalloonIcon：气泡显示应用图标（NIIF_INFO 系统图标在 Win10 可能空白）
+        _nid.dwInfoFlags = 0x4 | (uint)(isError ? 0x00000003 : 0x00000001);
+        _nid.hBalloonIcon = _hIcon;
         Shell_NotifyIconW(NimModify, ref _nid);
         _nid.uFlags &= 0xFFFFFFEFu; // 清 NIF_INFO
     }

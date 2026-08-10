@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
 
 namespace DesktopLayoutManager.App.Interop;
 
 /// <summary>
-/// Win32 托盘图标（Shell_NotifyIcon），不依赖 WinForms。
-/// 托盘窗口运行在独立 STA 线程：窗口过程与 TrackPopupMenu 模态循环与 WinUI 输入系统完全隔离
-/// （WinUI 3 UI 线程窗口过程内直接弹出菜单会死锁/崩溃）；菜单点击回调转发回 UI 线程。
+///     Win32 托盘图标（Shell_NotifyIcon），不依赖 WinForms。
+///     托盘窗口运行在独立 STA 线程：窗口过程与 TrackPopupMenu 模态循环与 WinUI 输入系统完全隔离
+///     （WinUI 3 UI 线程窗口过程内直接弹出菜单会死锁/崩溃）；菜单点击回调转发回 UI 线程。
 /// </summary>
 public sealed class NativeTrayIcon : IDisposable
 {
@@ -34,54 +35,73 @@ public sealed class NativeTrayIcon : IDisposable
 
     private const int IconBytes = 1024;
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct NotifyIconData
+    private const string ClassName = "DesktopLayoutManagerTrayWindow";
+    private const uint MsgTrayCallback = WmUser + 1;
+    private readonly ManualResetEvent _ready = new(false);
+    private readonly Thread _trayThread;
+    private readonly DispatcherQueue _uiDispatcher;
+
+    private readonly WndProc _wndProc;
+
+    /// <summary>托盘菜单项点击回调：(id, checked?)（在 UI 线程触发）。</summary>
+    public Action<int, bool?>? MenuClicked;
+
+    /// <summary>右键时提供菜单项（在托盘线程调用，需线程安全）。</summary>
+    public Func<IReadOnlyList<MenuItem>>? MenuProvider;
+
+    private bool _disposed;
+    private IntPtr _hIcon;
+    private IntPtr _hWnd;
+    private NotifyIconData _nid;
+
+    public NativeTrayIcon()
     {
-        public uint cbSize;
-        public IntPtr hWnd;
-        public uint uID;
-        public uint uFlags;
-        public uint uCallbackMessage;
-        public IntPtr hIcon;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string szTip;
-        public uint dwState;
-        public uint dwStateMask;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
-        public string szInfo;
-        public uint uTimeoutOrVersion;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
-        public string szInfoTitle;
-        public uint dwInfoFlags;
-        public Guid guidItem;
-        public IntPtr hBalloonIcon;
+        // UI 线程的 DispatcherQueue：菜单点击回调转发回 UI 线程
+        _uiDispatcher = DispatcherQueue.GetForCurrentThread();
+        _wndProc = WndProcHandler;
+        _trayThread = new Thread(TrayThreadMain)
+        {
+            IsBackground = true,
+            Name = "DesktopLayoutManagerTray"
+        };
+        _trayThread.SetApartmentState(ApartmentState.STA);
+        _trayThread.Start();
+        _ready.WaitOne(5000); // 等待托盘窗口创建完成
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct MenuItemInfo
+    public void Dispose()
     {
-        public uint cbSize;
-        public uint fMask;
-        public uint fType;
-        public uint fState;
-        public uint wID;
-        public IntPtr hSubMenu;
-        public IntPtr hbmpChecked;
-        public IntPtr hbmpUnchecked;
-        public IntPtr dwItemData;
-        public string dwTypeData;
-        public uint cch;
-        public IntPtr hbmpItem;
-    }
+        if (_disposed) return;
 
-    private delegate IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+        _disposed = true;
+        try
+        {
+            Shell_NotifyIconW(NimDelete, ref _nid);
+            if (_hIcon != IntPtr.Zero)
+            {
+                DestroyIcon(_hIcon);
+                _hIcon = IntPtr.Zero;
+            }
+
+            if (_hWnd != IntPtr.Zero)
+            {
+                PostMessageW(_hWnd, WmClose, IntPtr.Zero, IntPtr.Zero); // 退出托盘线程消息循环
+                _trayThread.Join(2000);
+            }
+        }
+        catch
+        {
+            // 清理失败不阻塞进程退出
+        }
+    }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern bool Shell_NotifyIconW(uint dwMessage, ref NotifyIconData lpData);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateWindowExW(uint dwExStyle, string lpClassName, string lpWindowName,
-        uint dwStyle, int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+        uint dwStyle, int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance,
+        IntPtr lpParam);
 
     [DllImport("user32.dll")]
     private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -93,7 +113,8 @@ public sealed class NativeTrayIcon : IDisposable
     private static extern IntPtr CreatePopupMenu();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool InsertMenuW(IntPtr hMenu, uint uPosition, uint uFlags, IntPtr uIdNewItem, string? lpNewItem);
+    private static extern bool InsertMenuW(IntPtr hMenu, uint uPosition, uint uFlags, IntPtr uIdNewItem,
+        string? lpNewItem);
 
     [DllImport("user32.dll")]
     private static extern bool SetMenuDefaultItem(IntPtr hMenu, uint uItem, uint fByPos);
@@ -114,7 +135,8 @@ public sealed class NativeTrayIcon : IDisposable
     private static extern IntPtr LoadIconW(IntPtr hInstance, IntPtr lpIconName);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr LoadImageW(IntPtr hInstance, string lpImageName, uint type, int cx, int cy, uint flags);
+    private static extern IntPtr LoadImageW(IntPtr hInstance, string lpImageName, uint type, int cx, int cy,
+        uint flags);
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
@@ -137,75 +159,6 @@ public sealed class NativeTrayIcon : IDisposable
     [DllImport("user32.dll")]
     private static extern void PostQuitMessage(int nExitCode);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MSG
-    {
-        public IntPtr hwnd;
-        public uint message;
-        public IntPtr wParam;
-        public IntPtr lParam;
-        public uint time;
-        public int ptX;
-        public int ptY;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WndClass
-    {
-        public uint style;
-        public IntPtr lpfnWndProc;
-        public int cbClsExtra;
-        public int cbWndExtra;
-        public IntPtr hInstance;
-        public IntPtr hIcon;
-        public IntPtr hCursor;
-        public IntPtr hbrBackground;
-        [MarshalAs(UnmanagedType.LPWStr)]
-        public string lpszMenuName;
-        [MarshalAs(UnmanagedType.LPWStr)]
-        public string lpszClassName;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Point
-    {
-        public int X;
-        public int Y;
-    }
-
-    private const string ClassName = "DesktopLayoutManagerTrayWindow";
-    private const uint MsgTrayCallback = WmUser + 1;
-
-    private readonly WndProc _wndProc;
-    private readonly Microsoft.UI.Dispatching.DispatcherQueue _uiDispatcher;
-    private readonly Thread _trayThread;
-    private readonly ManualResetEvent _ready = new(false);
-    private IntPtr _hWnd;
-    private NotifyIconData _nid;
-    private IntPtr _hIcon;
-    private bool _disposed;
-
-    /// <summary>托盘菜单项点击回调：(id, checked?)（在 UI 线程触发）。</summary>
-    public Action<int, bool?>? MenuClicked;
-
-    /// <summary>右键时提供菜单项（在托盘线程调用，需线程安全）。</summary>
-    public Func<IReadOnlyList<MenuItem>>? MenuProvider;
-
-    public NativeTrayIcon()
-    {
-        // UI 线程的 DispatcherQueue：菜单点击回调转发回 UI 线程
-        _uiDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        _wndProc = WndProcHandler;
-        _trayThread = new Thread(TrayThreadMain)
-        {
-            IsBackground = true,
-            Name = "DesktopLayoutManagerTray"
-        };
-        _trayThread.SetApartmentState(ApartmentState.STA);
-        _trayThread.Start();
-        _ready.WaitOne(5000); // 等待托盘窗口创建完成
-    }
-
     /// <summary>托盘线程入口：注册类 → 创建窗口 → 托盘图标 → 消息循环。</summary>
     private void TrayThreadMain()
     {
@@ -217,19 +170,17 @@ public sealed class NativeTrayIcon : IDisposable
             lpszClassName = ClassName
         };
         RegisterClassW(ref wc);
-        _hWnd = CreateWindowExW(0, ClassName, ClassName, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
+        _hWnd = CreateWindowExW(0, ClassName, ClassName, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance,
+            IntPtr.Zero);
 
         // 托盘图标：优先 Assets/app.ico（32px 帧），回退系统默认应用图标
         const uint ImageIcon = 0x2;
         const uint LrLoadFromFile = 0x0010;
-        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
         _hIcon = File.Exists(iconPath)
             ? LoadImageW(IntPtr.Zero, iconPath, ImageIcon, 32, 32, LrLoadFromFile)
             : LoadIconW(IntPtr.Zero, new IntPtr(32512)); // IDI_APPLICATION
-        if (_hIcon == IntPtr.Zero)
-        {
-            _hIcon = LoadIconW(IntPtr.Zero, new IntPtr(32512));
-        }
+        if (_hIcon == IntPtr.Zero) _hIcon = LoadIconW(IntPtr.Zero, new IntPtr(32512));
 
         _nid = new NotifyIconData
         {
@@ -280,7 +231,7 @@ public sealed class NativeTrayIcon : IDisposable
             BuildMenu(menu, items);
             SetMenuDefaultItem(menu, 0u, 1u);
             SetForegroundWindow(_hWnd);
-            uint cmd = (uint)TrackPopupMenuEx(menu, TpmRightAlign | TpmBottomAlign | TpmNonotify | TpmReturncmd,
+            var cmd = (uint)TrackPopupMenuEx(menu, TpmRightAlign | TpmBottomAlign | TpmNonotify | TpmReturncmd,
                 pt.X, pt.Y, _hWnd, IntPtr.Zero);
             if (cmd != 0)
             {
@@ -308,15 +259,10 @@ public sealed class NativeTrayIcon : IDisposable
                 continue;
             }
 
-            uint flags = MfString;
+            var flags = MfString;
             if (item.IsChecked == true)
-            {
                 flags |= MfChecked;
-            }
-            else if (item.IsChecked == false)
-            {
-                flags |= MfUnchecked;
-            }
+            else if (item.IsChecked == false) flags |= MfUnchecked;
 
             if (item.Children.Count > 0)
             {
@@ -339,15 +285,9 @@ public sealed class NativeTrayIcon : IDisposable
     {
         foreach (var item in items)
         {
-            if (item.Id == id)
-            {
-                return item;
-            }
+            if (item.Id == id) return item;
 
-            if (item.Children.Count > 0 && FindItem(item.Children, id) is { } found)
-            {
-                return found;
-            }
+            if (item.Children.Count > 0 && FindItem(item.Children, id) is { } found) return found;
         }
 
         return null;
@@ -357,14 +297,12 @@ public sealed class NativeTrayIcon : IDisposable
     {
         if (msg == MsgTrayCallback)
         {
-            uint l = (uint)lParam;
+            var l = (uint)lParam;
             if (l == WmRButtonUp)
             {
                 if (MenuProvider != null)
-                {
                     // 托盘线程内直接弹出（模态循环在本线程，与 WinUI 输入隔离）
                     ShowMenu(MenuProvider());
-                }
             }
             else if (l == WmLButtonUp)
             {
@@ -382,33 +320,86 @@ public sealed class NativeTrayIcon : IDisposable
         return DefWindowProcW(hWnd, msg, wParam, lParam);
     }
 
-    public void Dispose()
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NotifyIconData
     {
-        if (_disposed)
-        {
-            return;
-        }
+        public uint cbSize;
+        public IntPtr hWnd;
+        public uint uID;
+        public uint uFlags;
+        public uint uCallbackMessage;
+        public IntPtr hIcon;
 
-        _disposed = true;
-        try
-        {
-            Shell_NotifyIconW(NimDelete, ref _nid);
-            if (_hIcon != IntPtr.Zero)
-            {
-                DestroyIcon(_hIcon);
-                _hIcon = IntPtr.Zero;
-            }
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szTip;
 
-            if (_hWnd != IntPtr.Zero)
-            {
-                PostMessageW(_hWnd, WmClose, IntPtr.Zero, IntPtr.Zero); // 退出托盘线程消息循环
-                _trayThread.Join(2000);
-            }
-        }
-        catch
-        {
-            // 清理失败不阻塞进程退出
-        }
+        public uint dwState;
+        public uint dwStateMask;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string szInfo;
+
+        public uint uTimeoutOrVersion;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string szInfoTitle;
+
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public IntPtr hBalloonIcon;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MenuItemInfo
+    {
+        public uint cbSize;
+        public uint fMask;
+        public uint fType;
+        public uint fState;
+        public uint wID;
+        public IntPtr hSubMenu;
+        public IntPtr hbmpChecked;
+        public IntPtr hbmpUnchecked;
+        public IntPtr dwItemData;
+        public string dwTypeData;
+        public uint cch;
+        public IntPtr hbmpItem;
+    }
+
+    private delegate IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WndClass
+    {
+        public uint style;
+        public IntPtr lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public IntPtr hInstance;
+        public IntPtr hIcon;
+        public IntPtr hCursor;
+        public IntPtr hbrBackground;
+        [MarshalAs(UnmanagedType.LPWStr)] public string lpszMenuName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string lpszClassName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
     }
 }
 

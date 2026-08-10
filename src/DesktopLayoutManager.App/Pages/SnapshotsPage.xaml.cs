@@ -1,3 +1,4 @@
+using Windows.UI;
 using DesktopLayoutManager.App.Controls;
 using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.Model;
@@ -5,14 +6,11 @@ using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
 public sealed partial class SnapshotsPage : Page
 {
-    private sealed record SnapshotRow(string Id, string Name, string Detail);
-
     private readonly IconImageService _icons;
     private Snapshot? _current;
     private LayoutGeometry? _geometry;
@@ -41,16 +39,10 @@ public sealed partial class SnapshotsPage : Page
 
     private void SnapshotsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SnapshotsList.SelectedItem is not SnapshotRow row)
-        {
-            return;
-        }
+        if (SnapshotsList.SelectedItem is not SnapshotRow row) return;
 
         var snapshot = AppServices.SnapshotStore.Load(row.Id);
-        if (snapshot == null)
-        {
-            return;
-        }
+        if (snapshot == null) return;
 
         _current = snapshot;
         _ = RenderPreviewAsync(snapshot);
@@ -74,7 +66,7 @@ public sealed partial class SnapshotsPage : Page
         {
             var image = await _icons.GetIconAsync(icon.Name);
             items.Add(new IconCanvasItem(icon.Name, icon.Column, icon.Row, image,
-                IsMissing: !liveNames.Contains(icon.Name)));
+                !liveNames.Contains(icon.Name)));
         }
 
         PreviewCanvas.Rebuild(items);
@@ -85,10 +77,7 @@ public sealed partial class SnapshotsPage : Page
 
     private void OnIconDropped(string name, int col, int row)
     {
-        if (_current == null || _geometry == null)
-        {
-            return;
-        }
+        if (_current == null || _geometry == null) return;
 
         try
         {
@@ -106,13 +95,10 @@ public sealed partial class SnapshotsPage : Page
         catch (Exception ex)
         {
             AppServices.History.Append($"拖拽失败：{ex.Message}", GuardEventLevel.Error);
-            ShowStatus($"拖拽失败：{ex.Message}", isError: true);
+            ShowStatus($"拖拽失败：{ex.Message}", true);
         }
 
-        if (_current != null)
-        {
-            _ = RenderPreviewAsync(_current); // 从实机重读
-        }
+        if (_current != null) _ = RenderPreviewAsync(_current); // 从实机重读
     }
 
     private void OnRenameRequested(string oldName, string newName)
@@ -126,12 +112,12 @@ public sealed partial class SnapshotsPage : Page
     {
         try
         {
-            string name = string.IsNullOrWhiteSpace(SnapshotNameBox.Text)
+            var name = string.IsNullOrWhiteSpace(SnapshotNameBox.Text)
                 ? $"布局 {DateTime.Now:yyyy-MM-dd HH:mm}"
                 : SnapshotNameBox.Text.Trim();
             var snapshot = AppServices.Capture.Capture(name);
-            if (ModeOverrideCombo.SelectedItem is ComboBoxItem item && item.Tag is string mode && !string.IsNullOrEmpty(mode))
-            {
+            if (ModeOverrideCombo.SelectedItem is ComboBoxItem item && item.Tag is string mode &&
+                !string.IsNullOrEmpty(mode))
                 snapshot = snapshot with
                 {
                     DisplayModeOverride = mode switch
@@ -143,7 +129,6 @@ public sealed partial class SnapshotsPage : Page
                         _ => null
                     }
                 };
-            }
 
             AppServices.SnapshotStore.Save(snapshot);
             RefreshList();
@@ -154,23 +139,26 @@ public sealed partial class SnapshotsPage : Page
         }
     }
 
-    private Snapshot? SelectedSnapshot() =>
-        SnapshotsList.SelectedItem is SnapshotRow row ? AppServices.SnapshotStore.Load(row.Id) : null;
+    private Snapshot? SelectedSnapshot()
+    {
+        return SnapshotsList.SelectedItem is SnapshotRow row ? AppServices.SnapshotStore.Load(row.Id) : null;
+    }
 
-    private void Restore_Click(object sender, RoutedEventArgs e) => RestoreSnapshot(SelectedSnapshot());
+    private void Restore_Click(object sender, RoutedEventArgs e)
+    {
+        RestoreSnapshot(SelectedSnapshot());
+    }
 
     private void RestoreSnapshot(Snapshot? snapshot)
     {
-        if (snapshot == null)
-        {
-            return;
-        }
+        if (snapshot == null) return;
 
         try
         {
             AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
             var result = AppServices.Restore.Restore(snapshot.Layout);
-            AppServices.History.Append($"恢复「{snapshot.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标", GuardEventLevel.Success);
+            AppServices.History.Append($"恢复「{snapshot.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标",
+                GuardEventLevel.Success);
             _ = RenderPreviewAsync(snapshot);
         }
         catch (Exception ex)
@@ -182,14 +170,11 @@ public sealed partial class SnapshotsPage : Page
     private void Export_Click(object sender, RoutedEventArgs e)
     {
         var snapshot = SelectedSnapshot();
-        if (snapshot == null)
-        {
-            return;
-        }
+        if (snapshot == null) return;
 
         try
         {
-            string dir = AppServices.Export.Export(snapshot);
+            var dir = AppServices.Export.Export(snapshot);
             AppServices.History.Append($"导出「{snapshot.Name}」→ {dir}", GuardEventLevel.Success);
         }
         catch (Exception ex)
@@ -200,10 +185,7 @@ public sealed partial class SnapshotsPage : Page
 
     private void RevertDrag_Click(object sender, RoutedEventArgs e)
     {
-        if (_current == null)
-        {
-            return;
-        }
+        if (_current == null) return;
 
         try
         {
@@ -243,10 +225,7 @@ public sealed partial class SnapshotsPage : Page
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
     {
-        if (SnapshotsList.SelectedItem is not SnapshotRow row)
-        {
-            return;
-        }
+        if (SnapshotsList.SelectedItem is not SnapshotRow row) return;
 
         var dialog = new ContentDialog
         {
@@ -257,10 +236,7 @@ public sealed partial class SnapshotsPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         AppServices.SnapshotStore.Delete(row.Id);
         RefreshList();
@@ -272,4 +248,6 @@ public sealed partial class SnapshotsPage : Page
         StatusText.Foreground = new SolidColorBrush(
             isError ? Color.FromArgb(255, 200, 60, 60) : Color.FromArgb(255, 16, 124, 16));
     }
+
+    private sealed record SnapshotRow(string Id, string Name, string Detail);
 }

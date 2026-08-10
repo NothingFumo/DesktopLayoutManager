@@ -37,7 +37,7 @@ public class NameNormalizerTests
     }
 
     [Theory]
-    [InlineData("2024.1", "2024.1")]   // 文件夹带点：两边同归一化仍匹配
+    [InlineData("2024.1", "2024.1")] // 文件夹带点：两边同归一化仍匹配
     [InlineData("v1.2", "v1.2")]
     public void 匹配_带点文件夹名两侧一致(string a, string b)
     {

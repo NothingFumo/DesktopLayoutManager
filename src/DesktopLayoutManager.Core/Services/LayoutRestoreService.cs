@@ -11,7 +11,7 @@ public sealed record RestoreResult(
     IReadOnlyList<string> UnmatchedTargets);
 
 /// <summary>
-/// 按名称恢复布局（文档验证过的稳定路径）：从快照中按图标名匹配当前桌面图标并设置像素位置。
+///     按名称恢复布局（文档验证过的稳定路径）：从快照中按图标名匹配当前桌面图标并设置像素位置。
 /// </summary>
 public sealed class LayoutRestoreService
 {
@@ -35,10 +35,9 @@ public sealed class LayoutRestoreService
             .GroupBy(t => t.Name)
             .ToDictionary(g => g.Key, g => new Queue<(int X, int Y)>(g.Select(t => (t.PositionX, t.PositionY))));
 
-        int restored = 0;
+        var restored = 0;
         var missing = new List<string>();
         foreach (var icon in current)
-        {
             if (queues.TryGetValue(icon.Name, out var queue) && queue.Count > 0)
             {
                 var (x, y) = queue.Dequeue();
@@ -49,7 +48,7 @@ public sealed class LayoutRestoreService
             {
                 missing.Add(icon.Name);
             }
-        }
+
         var unmatched = targets
             .Where(t => queues.TryGetValue(t.Name, out var q) && q.Count > 0)
             .Select(t => t.Name)

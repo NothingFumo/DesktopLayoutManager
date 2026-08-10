@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace DesktopLayoutManager.Core.Services;
 
 /// <summary>
-/// Explorer 进程托管：停止（带重试）与启动。缓存重置流程的组件。
+///     Explorer 进程托管：停止（带重试）与启动。缓存重置流程的组件。
 /// </summary>
 public static class ExplorerService
 {
@@ -11,16 +11,12 @@ public static class ExplorerService
     public static bool Stop(int attempts = 5, TimeSpan? retryDelay = null)
     {
         retryDelay ??= TimeSpan.FromSeconds(1);
-        for (int i = 0; i < attempts; i++)
+        for (var i = 0; i < attempts; i++)
         {
             var processes = Process.GetProcessesByName("explorer");
-            if (processes.Length == 0)
-            {
-                return true;
-            }
+            if (processes.Length == 0) return true;
 
             foreach (var p in processes)
-            {
                 try
                 {
                     p.Kill();
@@ -34,7 +30,6 @@ public static class ExplorerService
                 {
                     p.Dispose();
                 }
-            }
 
             Thread.Sleep(retryDelay.Value);
         }
@@ -45,10 +40,7 @@ public static class ExplorerService
     /// <summary>启动 Explorer（若未运行）。</summary>
     public static void Start()
     {
-        if (Process.GetProcessesByName("explorer").Length > 0)
-        {
-            return;
-        }
+        if (Process.GetProcessesByName("explorer").Length > 0) return;
 
         var system32 = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         Process.Start(new ProcessStartInfo

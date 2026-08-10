@@ -5,23 +5,29 @@ namespace DesktopLayoutManager.Tests;
 
 public class MatchingTests
 {
-    private static TopologySignature Sig(int variant) => new()
+    private static TopologySignature Sig(int variant)
     {
-        ScreenCount = 2,
-        PrimaryScreenIndex = 0,
-        Dpi = 120,
-        Screens = variant == 0
-            ? [new ScreenBounds("D1", 0, 0, 1536, 864), new ScreenBounds("D2", 1920, -120, 1920, 1200)]
-            : [new ScreenBounds("D1", 0, 0, 1920, 1080), new ScreenBounds("D2", 2560, -150, 2560, 1500)]
-    };
+        return new TopologySignature
+        {
+            ScreenCount = 2,
+            PrimaryScreenIndex = 0,
+            Dpi = 120,
+            Screens = variant == 0
+                ? [new ScreenBounds("D1", 0, 0, 1536, 864), new ScreenBounds("D2", 1920, -120, 1920, 1200)]
+                : [new ScreenBounds("D1", 0, 0, 1920, 1080), new ScreenBounds("D2", 2560, -150, 2560, 1500)]
+        };
+    }
 
-    private static Snapshot MakeSnapshot(string name, Grid grid, int sigVariant, DisplayMode? modeOverride = null) => new()
+    private static Snapshot MakeSnapshot(string name, Grid grid, int sigVariant, DisplayMode? modeOverride = null)
     {
-        Name = name,
-        Layout = new Layout { Grid = grid, Icons = [] },
-        Topology = Sig(sigVariant),
-        DisplayModeOverride = modeOverride
-    };
+        return new Snapshot
+        {
+            Name = name,
+            Layout = new Layout { Grid = grid, Icons = [] },
+            Topology = Sig(sigVariant),
+            DisplayModeOverride = modeOverride
+        };
+    }
 
     [Fact]
     public void 匹配质量_计算与阈值()
@@ -34,7 +40,7 @@ public class MatchingTests
         Assert.Equal(3.0 / 5.0, q.Ratio, 3);
         Assert.Equal(1.0 / 4.0, q.CountDeviation, 3);
         Assert.True(q.IsAcceptable(0.5, 0.5));
-        Assert.False(q.IsAcceptable(0.8, 0.2));
+        Assert.False(q.IsAcceptable());
     }
 
     [Fact]

@@ -1,26 +1,24 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using Windows.UI;
 using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
 /// <summary>图标管理列表行。</summary>
 public sealed class IconManagerRow : INotifyPropertyChanged
 {
+    private ImageSource? _icon;
     public string Name { get; init; } = "";
     public string FullPath { get; init; } = "";
     public bool IsHidden { get; init; }
     public string GroupName { get; init; } = "";
 
-    private ImageSource? _icon;
     public ImageSource? Icon
     {
         get => _icon;
@@ -32,6 +30,7 @@ public sealed class IconManagerRow : INotifyPropertyChanged
     }
 
     public string StateText => IsHidden ? "已隐藏" : "";
+
     public Brush StateColor => IsHidden
         ? new SolidColorBrush(Color.FromArgb(255, 150, 150, 150))
         : new SolidColorBrush(Color.FromArgb(255, 16, 124, 16));
@@ -40,16 +39,16 @@ public sealed class IconManagerRow : INotifyPropertyChanged
 }
 
 /// <summary>
-/// 图标管理页：扫描桌面（含隐藏属性）→ 列表；批量 attrib ±h 隐藏/显示（ItemPos 位置保护 + 刷新）；
-/// 分组 CRUD 与按组批量选择（分组仅供批量显隐的快捷选择）。
+///     图标管理页：扫描桌面（含隐藏属性）→ 列表；批量 attrib ±h 隐藏/显示（ItemPos 位置保护 + 刷新）；
+///     分组 CRUD 与按组批量选择（分组仅供批量显隐的快捷选择）。
 /// </summary>
 public sealed partial class IconManagerPage : Page
 {
     private const string AllFilter = "__all__";
     private const string UngroupedFilter = "__ungrouped__";
+    private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     private readonly IconImageService _icons;
-    private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     public IconManagerPage()
     {
@@ -65,15 +64,12 @@ public sealed partial class IconManagerPage : Page
     {
         Rows.Clear();
         var items = AppServices.Visibility.Scan();
-        int hiddenCount = 0;
+        var hiddenCount = 0;
         foreach (var item in items)
         {
-            if (item.IsHidden)
-            {
-                hiddenCount++;
-            }
+            if (item.IsHidden) hiddenCount++;
 
-            string groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
+            var groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
             Rows.Add(new IconManagerRow
             {
                 Name = item.Name,
@@ -95,16 +91,11 @@ public sealed partial class IconManagerPage : Page
         foreach (var item in items)
         {
             var image = await _icons.GetIconAsync(item.Name);
-            if (image == null)
-            {
-                continue;
-            }
+            if (image == null) continue;
 
-            var row = Rows.FirstOrDefault(r => string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
-            if (row != null)
-            {
-                row.Icon = image;
-            }
+            var row = Rows.FirstOrDefault(r =>
+                string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
+            if (row != null) row.Icon = image;
         }
     }
 
@@ -114,37 +105,25 @@ public sealed partial class IconManagerPage : Page
         GroupCombo.Items.Clear();
         GroupCombo.Items.Add(AllFilter);
         GroupCombo.Items.Add(UngroupedFilter);
-        foreach (var group in AppServices.Groups.Groups)
-        {
-            GroupCombo.Items.Add(group.Name);
-        }
+        foreach (var group in AppServices.Groups.Groups) GroupCombo.Items.Add(group.Name);
 
         GroupCombo.SelectedItem = current ?? AllFilter;
     }
 
     private string? CurrentGroupId()
     {
-        string? selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter || selected == UngroupedFilter)
-        {
-            return null;
-        }
+        var selected = GroupCombo.SelectedItem as string;
+        if (selected == null || selected == AllFilter || selected == UngroupedFilter) return null;
 
         return AppServices.Groups.Groups.FirstOrDefault(g => g.Name == selected)?.Id;
     }
 
     private bool CurrentFilterIncludes(IconManagerRow row)
     {
-        string? selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter)
-        {
-            return true;
-        }
+        var selected = GroupCombo.SelectedItem as string;
+        if (selected == null || selected == AllFilter) return true;
 
-        if (selected == UngroupedFilter)
-        {
-            return row.GroupName.Length == 0;
-        }
+        if (selected == UngroupedFilter) return row.GroupName.Length == 0;
 
         return row.GroupName == selected;
     }
@@ -162,37 +141,35 @@ public sealed partial class IconManagerPage : Page
         IconList.SelectAll();
         foreach (var row in current)
         {
-            int index = Rows.IndexOf(row);
-            if (index >= 0)
-            {
-                IconList.DeselectRange(new ItemIndexRange(index, 1));
-            }
+            var index = Rows.IndexOf(row);
+            if (index >= 0) IconList.DeselectRange(new ItemIndexRange(index, 1));
         }
     }
 
     private void SelectGroup_Click(object sender, RoutedEventArgs e)
     {
-        string? groupId = CurrentGroupId();
+        var groupId = CurrentGroupId();
         IconList.DeselectRange(new ItemIndexRange(0, (uint)Rows.Count));
-        for (int i = 0; i < Rows.Count; i++)
+        for (var i = 0; i < Rows.Count; i++)
         {
-            bool include = groupId == null
+            var include = groupId == null
                 ? CurrentFilterIncludes(Rows[i])
                 : AppServices.Groups.GroupOf(NameNormalizer.Normalize(Rows[i].Name)) == groupId;
-            if (include)
-            {
-                IconList.SelectRange(new ItemIndexRange(i, 1));
-            }
+            if (include) IconList.SelectRange(new ItemIndexRange(i, 1));
         }
 
         UpdateStatus();
     }
 
-    private void IconList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStatus();
+    private void IconList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateStatus();
+    }
 
     private void UpdateStatus()
     {
-        StatusText.Text = $"共 {Rows.Count} 个图标 · 隐藏 {Rows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        StatusText.Text =
+            $"共 {Rows.Count} 个图标 · 隐藏 {Rows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
     }
 
     // ---------- 显隐操作 ----------
@@ -215,14 +192,14 @@ public sealed partial class IconManagerPage : Page
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         var result = AppServices.Visibility.Hide(selected.Select(r => r.FullPath).ToList());
-        AppServices.History.Append($"图标管理：隐藏 {result.Success} 个" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）" : ""));
-        ShowStatus($"已隐藏 {result.Success} 个图标" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
+        AppServices.History.Append($"图标管理：隐藏 {result.Success} 个" + (result.Failed.Count > 0
+            ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）"
+            : ""));
+        ShowStatus($"已隐藏 {result.Success} 个图标" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") +
+                   "。若布局编辑页已打开，请重新载入以同步显示。");
         RefreshAll();
     }
 
@@ -236,8 +213,11 @@ public sealed partial class IconManagerPage : Page
         }
 
         var result = AppServices.Visibility.Show(selected.Select(r => r.FullPath).ToList());
-        AppServices.History.Append($"图标管理：显示 {result.Success} 个" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）" : ""));
-        ShowStatus($"已显示 {result.Success} 个图标（位置已还原）" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
+        AppServices.History.Append($"图标管理：显示 {result.Success} 个" + (result.Failed.Count > 0
+            ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）"
+            : ""));
+        ShowStatus($"已显示 {result.Success} 个图标（位置已还原）" +
+                   (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
         RefreshAll();
     }
 
@@ -255,10 +235,7 @@ public sealed partial class IconManagerPage : Page
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         try
         {
@@ -274,7 +251,7 @@ public sealed partial class IconManagerPage : Page
 
     private async void RenameGroup_Click(object sender, RoutedEventArgs e)
     {
-        string? groupId = CurrentGroupId();
+        var groupId = CurrentGroupId();
         if (groupId == null)
         {
             ShowStatus("请先在分组下拉框选择要重命名的分组");
@@ -291,10 +268,7 @@ public sealed partial class IconManagerPage : Page
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         try
         {
@@ -310,7 +284,7 @@ public sealed partial class IconManagerPage : Page
 
     private async void DeleteGroup_Click(object sender, RoutedEventArgs e)
     {
-        string? groupId = CurrentGroupId();
+        var groupId = CurrentGroupId();
         if (groupId == null)
         {
             ShowStatus("请先在分组下拉框选择要删除的分组");
@@ -326,10 +300,7 @@ public sealed partial class IconManagerPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         AppServices.Groups.Delete(groupId);
         ShowStatus("已删除分组");
@@ -338,7 +309,7 @@ public sealed partial class IconManagerPage : Page
 
     private void AssignToGroup_Click(object sender, RoutedEventArgs e)
     {
-        string? groupId = CurrentGroupId();
+        var groupId = CurrentGroupId();
         if (groupId == null)
         {
             ShowStatus("请先在分组下拉框选择目标分组（“全部/未分组”不是分组）", true);
@@ -352,10 +323,7 @@ public sealed partial class IconManagerPage : Page
             return;
         }
 
-        foreach (var row in selected)
-        {
-            AppServices.Groups.Assign(NameNormalizer.Normalize(row.Name), groupId);
-        }
+        foreach (var row in selected) AppServices.Groups.Assign(NameNormalizer.Normalize(row.Name), groupId);
 
         ShowStatus($"已把 {selected.Count} 个图标移入分组“{AppServices.Groups.GroupName(groupId)}”");
         RefreshAll();
@@ -370,18 +338,21 @@ public sealed partial class IconManagerPage : Page
             return;
         }
 
-        foreach (var row in selected)
-        {
-            AppServices.Groups.Assign(NameNormalizer.Normalize(row.Name), null);
-        }
+        foreach (var row in selected) AppServices.Groups.Assign(NameNormalizer.Normalize(row.Name), null);
 
         ShowStatus($"已把 {selected.Count} 个图标移出分组");
         RefreshAll();
     }
 
-    private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshAll();
+    private void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshAll();
+    }
 
-    private void GroupCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStatus();
+    private void GroupCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateStatus();
+    }
 
     private void ShowStatus(string text, bool isError = false)
     {

@@ -1,3 +1,4 @@
+using System.Text;
 using DesktopLayoutManager.Core.IconLayouts;
 using DesktopLayoutManager.Core.Model;
 
@@ -137,10 +138,10 @@ public class IconLayoutsParserTests
     [Fact]
     public void bf16转换往返精度()
     {
-        foreach (float v in new[] { 0f, 1f, 2f, 3f, 9f, 18f, 0.5f, 1234f })
+        foreach (var v in new[] { 0f, 1f, 2f, 3f, 9f, 18f, 0.5f, 1234f })
         {
-            ushort b = IconLayoutsParser.FloatToBf16(v);
-            float back = IconLayoutsParser.Bf16ToFloat(b);
+            var b = IconLayoutsParser.FloatToBf16(v);
+            var back = IconLayoutsParser.Bf16ToFloat(b);
             Assert.True(Math.Abs(back - v) <= Math.Max(1f, Math.Abs(v) * 0.01f), $"{v} -> {back}");
         }
     }
@@ -155,7 +156,7 @@ public class IconLayoutsParserTests
             Icons = [new IconEntry("A.lnk", 0, 0, 0, 0, IconKind.Item)]
         };
         var bytes = IconLayoutsWriter.Build(layout);
-        var withLabel = bytes.Concat(System.Text.Encoding.Unicode.GetBytes("01:(020x009)")).ToArray();
+        var withLabel = bytes.Concat(Encoding.Unicode.GetBytes("01:(020x009)")).ToArray();
 
         var parsed = IconLayoutsParser.Parse(withLabel);
         Assert.Contains("01:(020x009)", parsed.GridLabels);

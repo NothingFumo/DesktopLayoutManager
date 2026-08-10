@@ -1,7 +1,6 @@
 using DesktopLayoutManager.App.Pages;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Navigation;
 
 namespace DesktopLayoutManager.App;
 
@@ -20,12 +19,9 @@ public sealed partial class MainWindow : Window
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string tag)
-        {
-            return;
-        }
+        if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string tag) return;
 
-        Type? page = tag switch
+        var page = tag switch
         {
             "Dashboard" => typeof(DashboardPage),
             "Snapshots" => typeof(SnapshotsPage),
@@ -36,9 +32,6 @@ public sealed partial class MainWindow : Window
             _ => null
         };
 
-        if (page != null)
-        {
-            ContentFrame.Navigate(page);
-        }
+        if (page != null) ContentFrame.Navigate(page);
     }
 }

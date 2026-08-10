@@ -1,10 +1,12 @@
 using System.Runtime.InteropServices;
 using DesktopLayoutManager.App.Interop;
-using System.Text;
-using DesktopLayoutManager.App.Pages;
+using DesktopLayoutManager.Core.Display;
+using DesktopLayoutManager.Core.Guard;
+using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using WinRT.Interop;
 
 namespace DesktopLayoutManager.App;
 
@@ -13,37 +15,19 @@ public partial class App : Application
     private const int WmDisplayChange = 0x007E;
     private const int GwlWndProc = -4;
 
-    private Window? _window;
-    private NativeTrayIcon? _tray;
-    private IntPtr _windowHandle;
-    private WndProcDelegate? _wndProcDelegate;
-    private IntPtr _originalWndProc;
-    private bool _trayOnly;
-    private bool _cleanDisplayCache;
-    private Mutex? _singleInstanceMutex;
-
-    /// <summary>主窗口根元素（主题切换用）。</summary>
-    public static FrameworkElement? RootElement { get; private set; }
-
-    private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr CallWindowProcW(IntPtr lpPrevWndFunc, IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
-
     private const uint SwpHideWindow = 0x0080;
     private const int SwHide = 0;
+
+    private static List<MenuItem> _trayItems = [];
+    private bool _cleanDisplayCache;
+    private IntPtr _originalWndProc;
+    private Mutex? _singleInstanceMutex;
+    private NativeTrayIcon? _tray;
+    private bool _trayOnly;
+
+    private Window? _window;
+    private IntPtr _windowHandle;
+    private WndProcDelegate? _wndProcDelegate;
 
     public App()
     {
@@ -54,6 +38,26 @@ public partial class App : Application
             _tray?.Dispose();
         };
     }
+
+    /// <summary>主窗口根元素（主题切换用）。</summary>
+    public static FrameworkElement? RootElement { get; private set; }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallWindowProcW(IntPtr lpPrevWndFunc, IntPtr hWnd, uint msg, IntPtr wParam,
+        IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy,
+        uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -69,7 +73,7 @@ public partial class App : Application
         }
 
         // 单实例（守护 + 托盘要求）
-        _singleInstanceMutex = new Mutex(true, "DesktopLayoutManager.SingleInstance", out bool isNew);
+        _singleInstanceMutex = new Mutex(true, "DesktopLayoutManager.SingleInstance", out var isNew);
         if (!isNew)
         {
             Exit();
@@ -79,12 +83,12 @@ public partial class App : Application
         _window = new MainWindow();
         _window.Activate();
         RootElement = _window.Content as FrameworkElement;
-        _windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        _windowHandle = WindowNative.GetWindowHandle(_window);
 
         // 窗口图标（标题栏/任务栏）：优先 Assets/app.ico，回退自身 exe
         try
         {
-            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
             _window.AppWindow.SetIcon(File.Exists(iconPath) ? iconPath : Environment.ProcessPath);
         }
         catch
@@ -100,10 +104,7 @@ public partial class App : Application
 
         var guard = AppServices.CreateGuard();
         guard.Notified += OnGuardNotified;
-        if (AppServices.Settings.GuardEnabled)
-        {
-            guard.Start();
-        }
+        if (AppServices.Settings.GuardEnabled) guard.Start();
 
         // WM_DISPLAYCHANGE 挂钩（子类化主窗口）
         _wndProcDelegate = WndProcHook;
@@ -126,29 +127,24 @@ public partial class App : Application
 
         // 首启引导
         if (!AppServices.Settings.FirstRunDone && AppServices.SnapshotStore.List().Count == 0)
-        {
             _ = ShowFirstRunWizardAsync();
-        }
     }
 
     private IntPtr WndProcHook(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
-        if (msg == WmDisplayChange)
-        {
-            AppServices.Guard?.SignalTopologyChanged();
-        }
+        if (msg == WmDisplayChange) AppServices.Guard?.SignalTopologyChanged();
 
         return CallWindowProcW(_originalWndProc, hWnd, msg, wParam, lParam);
     }
 
     /// <summary>
-    /// 命令行命令模式（借鉴 DesktopIconLayout 的 --capture/--restore）：
-    /// --capture &lt;json&gt; 采集当前布局到文件；--restore &lt;json&gt; 恢复文件中的布局并输出结果。
-    /// 跳过单实例检查：capture 只读、restore 写桌面位置（不改变拓扑，守护不触发），与 GUI 并行安全。
+    ///     命令行命令模式（借鉴 DesktopIconLayout 的 --capture/--restore）：
+    ///     --capture &lt;json&gt; 采集当前布局到文件；--restore &lt;json&gt; 恢复文件中的布局并输出结果。
+    ///     跳过单实例检查：capture 只读、restore 写桌面位置（不改变拓扑，守护不触发），与 GUI 并行安全。
     /// </summary>
     private static bool TryRunCli(string[] args)
     {
-        int i = Array.IndexOf(args, "--capture");
+        var i = Array.IndexOf(args, "--capture");
         if (i >= 0 && i + 1 < args.Length)
         {
             var snapshot = AppServices.Capture.Capture($"CLI {DateTime.Now:yyyy-MM-dd HH:mm}");
@@ -176,12 +172,11 @@ public partial class App : Application
         return false;
     }
 
-    private void OnGuardNotified(Core.Guard.GuardNotification notification)
+    private void OnGuardNotified(GuardNotification notification)
     {
         AppServices.History.Append(notification.Message,
             notification.IsError ? GuardEventLevel.Error : GuardEventLevel.Info);
         if (_tray != null)
-        {
             try
             {
                 _tray.ShowBalloon("DesktopLayoutManager 守护", notification.Message, notification.IsError);
@@ -190,17 +185,13 @@ public partial class App : Application
             {
                 // 托盘通知失败不影响功能
             }
-        }
     }
 
     private void BuildTrayMenu()
     {
-        if (_tray == null)
-        {
-            return;
-        }
+        if (_tray == null) return;
 
-        List<MenuItem> items = BuildTrayItems();
+        var items = BuildTrayItems();
         _trayItems = items;
         _tray.MenuProvider = () => BuildTrayItems();
     }
@@ -216,13 +207,16 @@ public partial class App : Application
             new() { Text = "采集并保存布局" },
             new() { Text = "立即恢复上次布局" },
             new() { Text = "撤销上次恢复", IsChecked = AppServices.Undo.Exists },
-            new() { Text = "切换显示模式", Children =
+            new()
             {
-                new() { Text = "扩展 extend" },
-                new() { Text = "仅电脑屏幕 internal" },
-                new() { Text = "复制 clone" },
-                new() { Text = "仅第二屏幕 external" }
-            }},
+                Text = "切换显示模式", Children =
+                {
+                    new MenuItem { Text = "扩展 extend" },
+                    new MenuItem { Text = "仅电脑屏幕 internal" },
+                    new MenuItem { Text = "复制 clone" },
+                    new MenuItem { Text = "仅第二屏幕 external" }
+                }
+            },
             new() { IsSeparator = true },
             new() { Text = "隐藏全部图标" },
             new() { Text = "显示全部图标" },
@@ -239,23 +233,15 @@ public partial class App : Application
     private List<MenuItem> BuildGroupHideItems()
     {
         var items = new List<MenuItem> { new() { Text = "全部" } };
-        foreach (var group in AppServices.Groups.Groups)
-        {
-            items.Add(new() { Text = group.Name });
-        }
+        foreach (var group in AppServices.Groups.Groups) items.Add(new MenuItem { Text = group.Name });
 
         return items;
     }
 
-    private static List<MenuItem> _trayItems = [];
-
     private void OnTrayMenuClicked(int id, bool? isChecked)
     {
         var item = FindMenuItem(_trayItems, (uint)id);
-        if (item == null)
-        {
-            return;
-        }
+        if (item == null) return;
 
         // 纯文本分发（NativeTrayIcon 按构建顺序分配 id，动态组子菜单使固定 id 不可靠）
         switch (item.Text)
@@ -283,37 +269,36 @@ public partial class App : Application
                 UndoFromTray();
                 break;
             case "扩展 extend":
-                SwitchModeFromTray((int)Core.Model.DisplayMode.Extend);
+                SwitchModeFromTray((int)DisplayMode.Extend);
                 break;
             case "仅电脑屏幕 internal":
-                SwitchModeFromTray((int)Core.Model.DisplayMode.Internal);
+                SwitchModeFromTray((int)DisplayMode.Internal);
                 break;
             case "复制 clone":
-                SwitchModeFromTray((int)Core.Model.DisplayMode.Clone);
+                SwitchModeFromTray((int)DisplayMode.Clone);
                 break;
             case "仅第二屏幕 external":
-                SwitchModeFromTray((int)Core.Model.DisplayMode.External);
+                SwitchModeFromTray((int)DisplayMode.External);
                 break;
             case "隐藏全部图标":
-                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                HideIconsFromTray(
+                    AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
                 break;
             case "显示全部图标":
-                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => i.IsHidden).Select(i => i.FullPath).ToList(), hide: false);
+                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => i.IsHidden).Select(i => i.FullPath).ToList(),
+                    false);
                 break;
             case "全部":
-                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                HideIconsFromTray(
+                    AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
                 break;
             case "自动守护":
                 if (AppServices.Guard != null)
                 {
                     if (AppServices.Guard.IsRunning)
-                    {
                         AppServices.Guard.Stop();
-                    }
                     else
-                    {
                         AppServices.Guard.Start();
-                    }
 
                     BuildTrayMenu();
                 }
@@ -347,15 +332,9 @@ public partial class App : Application
     {
         foreach (var item in items)
         {
-            if (item.Id == id)
-            {
-                return item;
-            }
+            if (item.Id == id) return item;
 
-            if (item.Children.Count > 0 && FindMenuItem(item.Children, id) is { } found)
-            {
-                return found;
-            }
+            if (item.Children.Count > 0 && FindMenuItem(item.Children, id) is { } found) return found;
         }
 
         return null;
@@ -432,16 +411,17 @@ public partial class App : Application
     {
         try
         {
-            var switcher = new Core.Display.DisplaySwitcher();
-            switcher.Switch((Core.Model.DisplayMode)mode, 8);
-            var topology = Core.Services.LayoutCaptureService.BuildTopology(Core.Services.ScreenProbe.ReadScreens());
+            var switcher = new DisplaySwitcher();
+            switcher.Switch((DisplayMode)mode);
+            var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
             var icons = AppServices.ListView.ReadIcons();
-            var grid = Core.Services.LayoutCaptureService.InferGrid(icons);
-            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, (Core.Model.DisplayMode)mode);
+            var grid = LayoutCaptureService.InferGrid(icons);
+            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, (DisplayMode)mode);
             if (matched != null)
             {
                 var result = AppServices.Restore.Restore(matched.Layout);
-                _tray?.ShowBalloon("切换完成", $"已恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标。");
+                _tray?.ShowBalloon("切换完成",
+                    $"已恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标。");
             }
             else
             {
@@ -456,24 +436,21 @@ public partial class App : Application
 
     private void ShowMainWindow()
     {
-        if (_window == null)
-        {
-            return;
-        }
+        if (_window == null) return;
 
         ShowWindow(_windowHandle, 5); // SW_SHOW
         _window.Activate();
     }
 
     /// <summary>重新运行首启引导（设置页入口；与启动条件无关，任何时候可重放）。</summary>
-    public void ShowFirstRunWizardPublic() => _ = ShowFirstRunWizardAsync();
+    public void ShowFirstRunWizardPublic()
+    {
+        _ = ShowFirstRunWizardAsync();
+    }
 
     private async Task ShowFirstRunWizardAsync()
     {
-        if (_window?.Content is not FrameworkElement root)
-        {
-            return;
-        }
+        if (_window?.Content is not FrameworkElement root) return;
 
         var dialog = new ContentDialog
         {
@@ -489,7 +466,7 @@ public partial class App : Application
         panel.Children.Add(stepText);
         panel.Children.Add(skipCheck);
 
-        int step = 0;
+        var step = 0;
         string[] steps =
         [
             "本工具守护您的桌面图标布局：Win+P 切换显示模式后，自动把图标恢复到原来的位置。\n\n点击「下一步」采集当前布局作为第一个快照。",
@@ -544,12 +521,12 @@ public partial class App : Application
     {
         try
         {
-            var cleaner = new Core.Display.DisplayCacheCleaner
+            var cleaner = new DisplayCacheCleaner
             {
-                ActivePatterns = Core.Display.DisplayCacheCleaner.DetectActivePatterns().ToArray()
+                ActivePatterns = DisplayCacheCleaner.DetectActivePatterns().ToArray()
             };
             var preview = cleaner.DryRun();
-            string backupDir = AppServices.Backup.CreateBackup();
+            var backupDir = AppServices.Backup.CreateBackup();
             var deleted = cleaner.Clean();
             MessageBoxW(IntPtr.Zero,
                 $"已删除 {deleted.Count}/{preview.Count} 个缓存条目。\n备份目录：{backupDir}",
@@ -562,4 +539,6 @@ public partial class App : Application
 
         Exit();
     }
+
+    private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 }

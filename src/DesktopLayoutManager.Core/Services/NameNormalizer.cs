@@ -1,9 +1,9 @@
 namespace DesktopLayoutManager.Core.Services;
 
 /// <summary>
-/// 名称归一化：二进制记录名带扩展名（Microsoft Edge.lnk），桌面 ListView 显示名不带
-/// （Microsoft Edge），配对时忽略扩展名后缀。CLSID 特殊项（::{...}）映射为本地化显示名
-/// （此电脑/回收站/控制面板），与桌面显示一致。
+///     名称归一化：二进制记录名带扩展名（Microsoft Edge.lnk），桌面 ListView 显示名不带
+///     （Microsoft Edge），配对时忽略扩展名后缀。CLSID 特殊项（::{...}）映射为本地化显示名
+///     （此电脑/回收站/控制面板），与桌面显示一致。
 /// </summary>
 public static class NameNormalizer
 {
@@ -25,34 +25,24 @@ public static class NameNormalizer
     /// <summary>归一化：CLSID 特殊项映射显示名；其余去扩展名后缀。</summary>
     public static string Normalize(string name)
     {
-        if (string.IsNullOrEmpty(name))
-        {
-            return name;
-        }
+        if (string.IsNullOrEmpty(name)) return name;
 
         // CLSID 特殊项 → 显示名
-        if (ClsidDisplayNames.TryGetValue(name.Trim(), out var displayName))
-        {
-            return displayName;
-        }
+        if (ClsidDisplayNames.TryGetValue(name.Trim(), out var displayName)) return displayName;
 
-        int dot = name.LastIndexOf('.');
-        if (dot <= 0 || dot >= name.Length - 1)
-        {
-            return name;
-        }
+        var dot = name.LastIndexOf('.');
+        if (dot <= 0 || dot >= name.Length - 1) return name;
 
         // 仅白名单扩展名可忽略（"IDA Professional 9.3" 的 ".3" 必须保留）
         var ext = name[(dot + 1)..];
-        if (KnownExtensions.Contains(ext))
-        {
-            return name[..dot];
-        }
+        if (KnownExtensions.Contains(ext)) return name[..dot];
 
         return name;
     }
 
     /// <summary>归一化相等比较（忽略扩展名、忽略大小写）。</summary>
-    public static bool Matches(string a, string b) =>
-        string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
+    public static bool Matches(string a, string b)
+    {
+        return string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
+    }
 }

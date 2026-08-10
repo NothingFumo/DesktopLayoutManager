@@ -1,3 +1,4 @@
+using DesktopLayoutManager.Core.Interop;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
 
@@ -26,11 +27,8 @@ public class V2ServiceTests
     public void 守护历史_超限裁剪()
     {
         var dir = TempDir();
-        var store = new GuardHistoryStore(dir, maxEntries: 3);
-        for (int i = 0; i < 5; i++)
-        {
-            store.Append($"事件{i}");
-        }
+        var store = new GuardHistoryStore(dir, 3);
+        for (var i = 0; i < 5; i++) store.Append($"事件{i}");
 
         var events = store.Load();
         Assert.Equal(3, events.Count);
@@ -88,11 +86,14 @@ public class V2ServiceTests
         Assert.Null(g.CellAt(9999, 9999, 3, 2));
     }
 
-    private static Snapshot MakeSnapshot(string name) => new()
+    private static Snapshot MakeSnapshot(string name)
     {
-        Name = name,
-        Layout = new Layout { Grid = new Grid(2, 2), Icons = [] }
-    };
+        return new Snapshot
+        {
+            Name = name,
+            Layout = new Layout { Grid = new Grid(2, 2), Icons = [] }
+        };
+    }
 
     private static string TempDir()
     {
@@ -107,7 +108,7 @@ public class RealGeometryTests
     [Fact]
     public void 实时几何_由图标像素推导步长()
     {
-        var icons = new List<Core.Interop.DesktopIcon>
+        var icons = new List<DesktopIcon>
         {
             new(0, "A", 23, 122),
             new(1, "B", 23, 233),

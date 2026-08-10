@@ -6,53 +6,53 @@
     Loaded="OnLoaded">
     <Grid Padding="12" RowSpacing="8">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-            <TextBox x:Name="SnapshotNameBox" Width="160" PlaceholderText="快照名称（留空用时间戳）"/>
+            <TextBox x:Name="SnapshotNameBox" Width="160" PlaceholderText="快照名称（留空用时间戳）" />
             <ComboBox x:Name="ModeOverrideCombo" Width="160" SelectedIndex="0">
-                <ComboBoxItem Content="模式覆盖：无" Tag=""/>
-                <ComboBoxItem Content="模式覆盖：扩展" Tag="extend"/>
-                <ComboBoxItem Content="模式覆盖：仅电脑屏幕" Tag="internal"/>
-                <ComboBoxItem Content="模式覆盖：复制" Tag="clone"/>
-                <ComboBoxItem Content="模式覆盖：仅第二屏幕" Tag="external"/>
+                <ComboBoxItem Content="模式覆盖：无" Tag="" />
+                <ComboBoxItem Content="模式覆盖：扩展" Tag="extend" />
+                <ComboBoxItem Content="模式覆盖：仅电脑屏幕" Tag="internal" />
+                <ComboBoxItem Content="模式覆盖：复制" Tag="clone" />
+                <ComboBoxItem Content="模式覆盖：仅第二屏幕" Tag="external" />
             </ComboBox>
-            <Button Content="采集并保存" Click="Capture_Click"/>
-            <Button Content="恢复所选" Click="Restore_Click"/>
-            <Button Content="导出为文档格式" Click="Export_Click"/>
-            <Button Content="撤销本次拖拽" Click="RevertDrag_Click"/>
-            <ToggleButton x:Name="ScreenshotToggle" Content="截图对照" Click="ScreenshotToggle_Click"/>
-            <Button Content="删除" Click="Delete_Click"/>
+            <Button Content="采集并保存" Click="Capture_Click" />
+            <Button Content="恢复所选" Click="Restore_Click" />
+            <Button Content="导出为文档格式" Click="Export_Click" />
+            <Button Content="撤销本次拖拽" Click="RevertDrag_Click" />
+            <ToggleButton x:Name="ScreenshotToggle" Content="截图对照" Click="ScreenshotToggle_Click" />
+            <Button Content="删除" Click="Delete_Click" />
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="340"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <ListView x:Name="SnapshotsList" Grid.Column="0" SelectionChanged="SnapshotsList_SelectionChanged">
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding Name}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Text="{Binding Detail}"/>
+                                       Text="{Binding Detail}" />
                         </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
 
             <Grid Grid.Column="1">
-                <controls:IconCanvas x:Name="PreviewCanvas"/>
+                <controls:IconCanvas x:Name="PreviewCanvas" />
                 <Image x:Name="ScreenshotImage" Visibility="Collapsed" Stretch="None"
-                       HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                       HorizontalAlignment="Left" VerticalAlignment="Top" />
             </Grid>
         </Grid>
 
-        <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap" />
     </Grid>
 </Page>

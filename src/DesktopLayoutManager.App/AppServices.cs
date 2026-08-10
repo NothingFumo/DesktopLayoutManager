@@ -1,24 +1,24 @@
-using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.Guard;
 using DesktopLayoutManager.Core.Interop;
-using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Registry;
 using DesktopLayoutManager.Core.Services;
+using Microsoft.Win32;
 
 namespace DesktopLayoutManager.App;
 
 /// <summary>应用级共享服务与设置（单例）。</summary>
 public static class AppServices
 {
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "DesktopLayoutManager";
+
     public static readonly string AppData =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopLayoutManager");
 
     public static readonly string SnapshotsDir = Path.Combine(AppData, "snapshots");
+
     public static readonly string BackupsDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop-layout-backups");
-
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "DesktopLayoutManager";
 
     static AppServices()
     {
@@ -53,6 +53,24 @@ public static class AppServices
 
     public static LayoutGuard? Guard { get; private set; }
 
+    public static bool IsAutoStartEnabled
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(RunValueName) is string value &&
+                   value.Contains("--tray", StringComparison.OrdinalIgnoreCase);
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey, true);
+            if (value)
+                key.SetValue(RunValueName, $"\"{Environment.ProcessPath}\" --tray");
+            else
+                key.DeleteValue(RunValueName, false);
+        }
+    }
+
     /// <summary>创建守护（参数取自设置）。</summary>
     public static LayoutGuard CreateGuard()
     {
@@ -68,27 +86,8 @@ public static class AppServices
     }
 
     /// <summary>确保守护实例存在（App 启动时未创建的兜底）。</summary>
-    public static LayoutGuard CreateGuardIfNeeded() => Guard ?? CreateGuard();
-
-    public static bool IsAutoStartEnabled
+    public static LayoutGuard CreateGuardIfNeeded()
     {
-        get
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunValueName) is string value &&
-                   value.Contains("--tray", StringComparison.OrdinalIgnoreCase);
-        }
-        set
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey, true);
-            if (value)
-            {
-                key.SetValue(RunValueName, $"\"{Environment.ProcessPath}\" --tray");
-            }
-            else
-            {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
-            }
-        }
+        return Guard ?? CreateGuard();
     }
 }

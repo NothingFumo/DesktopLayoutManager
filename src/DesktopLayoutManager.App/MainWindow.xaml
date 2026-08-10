@@ -13,36 +13,36 @@
         <NavigationView.MenuItems>
             <NavigationViewItem Tag="Dashboard" Content="概览">
                 <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE80F;"/>
+                    <FontIcon Glyph="&#xE80F;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem Tag="Snapshots" Content="快照">
                 <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE8B7;"/>
+                    <FontIcon Glyph="&#xE8B7;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem Tag="Guard" Content="守护">
                 <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE975;"/>
+                    <FontIcon Glyph="&#xE975;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem Tag="Icons" Content="图标管理">
                 <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE74A;"/>
+                    <FontIcon Glyph="&#xE74A;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem Tag="HexEditor" Content="布局编辑">
                 <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE943;"/>
+                    <FontIcon Glyph="&#xE943;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
             <NavigationViewItem Tag="Settings" Content="设置">
                 <NavigationViewItem.Icon>
-                    <FontIcon Glyph="&#xE713;"/>
+                    <FontIcon Glyph="&#xE713;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.MenuItems>
 
-        <Frame x:Name="ContentFrame"/>
+        <Frame x:Name="ContentFrame" />
     </NavigationView>
 </Window>

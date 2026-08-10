@@ -1,8 +1,11 @@
+using System.Drawing;
+using System.Text;
+
 namespace DesktopLayoutManager.Core.Model;
 
 /// <summary>
-/// 规范化显示器拓扑标识：屏幕数 + 各屏逻辑边界 + 主屏索引 + DPI。
-/// 用于为不同显示器配置匹配各自布局。
+///     规范化显示器拓扑标识：屏幕数 + 各屏逻辑边界 + 主屏索引 + DPI。
+///     用于为不同显示器配置匹配各自布局。
 /// </summary>
 public sealed record TopologySignature
 {
@@ -20,28 +23,35 @@ public sealed record TopologySignature
     {
         get
         {
-            var sb = new System.Text.StringBuilder();
+            var sb = new StringBuilder();
             sb.Append(ScreenCount).Append(':').Append(PrimaryScreenIndex).Append(':').Append(Dpi).Append(':');
             foreach (var s in Screens)
-            {
-                sb.Append(s.X).Append(',').Append(s.Y).Append('+').Append(s.Width).Append('x').Append(s.Height).Append(';');
-            }
+                sb.Append(s.X).Append(',').Append(s.Y).Append('+').Append(s.Width).Append('x').Append(s.Height)
+                    .Append(';');
             return sb.ToString();
         }
     }
 
-    public override string ToString() => Key;
+    public override string ToString()
+    {
+        return Key;
+    }
 }
 
 /// <summary>单屏逻辑边界。</summary>
 public sealed record ScreenBounds(string DeviceName, int X, int Y, int Width, int Height)
 {
-    public static ScreenBounds From(Rect bounds, string deviceName) =>
-        new(deviceName, (int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height);
+    public static ScreenBounds From(Rect bounds, string deviceName)
+    {
+        return new ScreenBounds(deviceName, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+    }
 }
 
 /// <summary>简单矩形（与 System.Drawing 解耦，便于序列化）。</summary>
 public readonly record struct Rect(int X, int Y, int Width, int Height)
 {
-    public static Rect From(System.Drawing.Rectangle r) => new(r.X, r.Y, r.Width, r.Height);
+    public static Rect From(Rectangle r)
+    {
+        return new Rect(r.X, r.Y, r.Width, r.Height);
+    }
 }

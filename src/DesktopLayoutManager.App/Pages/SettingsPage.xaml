@@ -6,39 +6,43 @@
     <ScrollViewer>
         <StackPanel Padding="16" Spacing="16" MaxWidth="720" HorizontalAlignment="Left">
 
-            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
-            <StackPanel Spacing="10">
-                <TextBlock Text="外观" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                <StackPanel Spacing="8">
-                    <RadioButton x:Name="ThemeDefault" Content="跟随系统" GroupName="Theme"/>
-                    <RadioButton x:Name="ThemeLight" Content="浅色" GroupName="Theme"/>
-                    <RadioButton x:Name="ThemeDark" Content="深色" GroupName="Theme"/>
-                    <Button Content="应用主题" Click="ApplyTheme_Click" HorizontalAlignment="Left"/>
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
+                    Padding="14">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="外观" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <StackPanel Spacing="8">
+                        <RadioButton x:Name="ThemeDefault" Content="跟随系统" GroupName="Theme" />
+                        <RadioButton x:Name="ThemeLight" Content="浅色" GroupName="Theme" />
+                        <RadioButton x:Name="ThemeDark" Content="深色" GroupName="Theme" />
+                        <Button Content="应用主题" Click="ApplyTheme_Click" HorizontalAlignment="Left" />
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-        </Border>
+            </Border>
 
-            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
-            <StackPanel Spacing="10">
-                <TextBlock Text="守护与启动" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                <StackPanel Spacing="8">
-                    <ToggleSwitch x:Name="GuardSwitch" Header="启动时自动运行守护（拓扑变化后自动恢复）" OnContent="已启用" OffContent="已停用"/>
-                    <ToggleSwitch x:Name="AutoStartSwitch" Header="开机自启（托盘运行）" OnContent="已启用" OffContent="已停用"/>
-                    <Button Content="保存" Click="Save_Click" HorizontalAlignment="Left"/>
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
+                    Padding="14">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="守护与启动" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <StackPanel Spacing="8">
+                        <ToggleSwitch x:Name="GuardSwitch" Header="启动时自动运行守护（拓扑变化后自动恢复）" OnContent="已启用"
+                                      OffContent="已停用" />
+                        <ToggleSwitch x:Name="AutoStartSwitch" Header="开机自启（托盘运行）" OnContent="已启用" OffContent="已停用" />
+                        <Button Content="保存" Click="Save_Click" HorizontalAlignment="Left" />
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-        </Border>
+            </Border>
 
-            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
-            <StackPanel Spacing="10">
-                <TextBlock Text="引导与维护" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                <StackPanel Spacing="8">
-                    <Button Content="重新运行首启引导" Click="RerunWizard_Click" HorizontalAlignment="Left"/>
-                    <TextBlock Text="DesktopLayoutManager v3 · WinUI 3 (Windows App SDK) · 桌面图标布局守护" 
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
+                    Padding="14">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="引导与维护" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <StackPanel Spacing="8">
+                        <Button Content="重新运行首启引导" Click="RerunWizard_Click" HorizontalAlignment="Left" />
+                        <TextBlock Text="DesktopLayoutManager v3 · WinUI 3 (Windows App SDK) · 桌面图标布局守护"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-        </Border>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

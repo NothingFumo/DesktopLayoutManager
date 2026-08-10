@@ -20,9 +20,7 @@ public sealed class SettingsStore
         try
         {
             if (File.Exists(FilePath))
-            {
                 return JsonSerializer.Deserialize<SettingsStore>(File.ReadAllText(FilePath)) ?? new SettingsStore();
-            }
         }
         catch
         {

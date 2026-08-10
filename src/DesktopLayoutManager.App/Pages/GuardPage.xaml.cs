@@ -52,7 +52,7 @@ public sealed partial class GuardPage : Page
 
             // 运行中的守护用新参数重启（参数即时生效，避免"保存了但不生效"陷阱）
             var guard = AppServices.Guard;
-            bool wasRunning = guard?.IsRunning == true;
+            var wasRunning = guard?.IsRunning == true;
             if (wasRunning)
             {
                 guard!.Stop();

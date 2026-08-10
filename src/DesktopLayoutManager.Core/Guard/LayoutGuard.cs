@@ -26,31 +26,26 @@ public sealed record GuardOptions
 }
 
 /// <summary>
-/// 拓扑守护：监听拓扑变化（WM_DISPLAYCHANGE / 轮询），
-/// 等待稳定窗口后按网格优先匹配快照并自动恢复。
-/// 匹配质量不达标时不执行恢复，仅通知。
+///     拓扑守护：监听拓扑变化（WM_DISPLAYCHANGE / 轮询），
+///     等待稳定窗口后按网格优先匹配快照并自动恢复。
+///     匹配质量不达标时不执行恢复，仅通知。
 /// </summary>
 public sealed class LayoutGuard : IDisposable
 {
     private readonly DesktopListView _listView;
-    private readonly SnapshotStore _store;
-    private readonly LayoutRestoreService _restore;
+    private readonly object _lock = new();
     private readonly GuardOptions _options;
     private readonly Timer _pollTimer;
-    private readonly object _lock = new();
+    private readonly LayoutRestoreService _restore;
+    private readonly SnapshotStore _store;
+    private bool _disposed;
+    private string? _lastGridLabel;
 
     private TopologySignature? _lastSignature;
-    private string? _lastGridLabel;
     private bool _running;
-    private bool _disposed;
 
-    /// <summary>拓扑变化检测间隔。</summary>
-    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
-
-    /// <summary>守护产生的事件（拓扑变化、恢复成功/跳过）。</summary>
-    public event Action<GuardNotification>? Notified;
-
-    public LayoutGuard(DesktopListView listView, SnapshotStore store, LayoutRestoreService restore, GuardOptions? options = null)
+    public LayoutGuard(DesktopListView listView, SnapshotStore store, LayoutRestoreService restore,
+        GuardOptions? options = null)
     {
         _listView = listView;
         _store = store;
@@ -59,19 +54,36 @@ public sealed class LayoutGuard : IDisposable
         _pollTimer = new Timer(_ => Poll(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
+    /// <summary>拓扑变化检测间隔。</summary>
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
+
     public bool IsRunning
     {
-        get { lock (_lock) { return _running; } }
+        get
+        {
+            lock (_lock)
+            {
+                return _running;
+            }
+        }
     }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+
+        _disposed = true;
+        _pollTimer.Dispose();
+    }
+
+    /// <summary>守护产生的事件（拓扑变化、恢复成功/跳过）。</summary>
+    public event Action<GuardNotification>? Notified;
 
     public void Start()
     {
         lock (_lock)
         {
-            if (_running)
-            {
-                return;
-            }
+            if (_running) return;
 
             try
             {
@@ -105,20 +117,14 @@ public sealed class LayoutGuard : IDisposable
     /// <summary>外部信号（如 WM_DISPLAYCHANGE）指示拓扑可能变化。</summary>
     public void SignalTopologyChanged()
     {
-        if (!IsRunning)
-        {
-            return;
-        }
+        if (!IsRunning) return;
 
-        Poll(force: true);
+        Poll(true);
     }
 
     private void Poll(bool force = false)
     {
-        if (!IsRunning)
-        {
-            return;
-        }
+        if (!IsRunning) return;
 
         TopologySignature current;
         try
@@ -132,16 +138,10 @@ public sealed class LayoutGuard : IDisposable
 
         lock (_lock)
         {
-            if (!_running)
-            {
-                return;
-            }
+            if (!_running) return;
 
-            bool changed = _lastSignature == null || _lastSignature.Key != current.Key;
-            if (!changed && !force)
-            {
-                return;
-            }
+            var changed = _lastSignature == null || _lastSignature.Key != current.Key;
+            if (!changed && !force) return;
 
             _lastSignature = current;
         }
@@ -155,7 +155,7 @@ public sealed class LayoutGuard : IDisposable
     {
         try
         {
-            int stableCount = 0;
+            var stableCount = 0;
             int? lastCount = null;
             var deadline = DateTime.UtcNow.AddSeconds(_options.StabilityTimeoutSeconds);
             while (DateTime.UtcNow < deadline)
@@ -173,10 +173,7 @@ public sealed class LayoutGuard : IDisposable
                 if (count == lastCount && count > 0)
                 {
                     stableCount++;
-                    if (stableCount >= _options.StabilitySamples)
-                    {
-                        break;
-                    }
+                    if (stableCount >= _options.StabilitySamples) break;
                 }
                 else
                 {
@@ -189,7 +186,7 @@ public sealed class LayoutGuard : IDisposable
 
             if (stableCount < _options.StabilitySamples)
             {
-                Notify(new GuardNotification("拓扑变化后图标数未稳定，已放弃自动恢复", IsError: true));
+                Notify(new GuardNotification("拓扑变化后图标数未稳定，已放弃自动恢复", true));
                 return;
             }
 
@@ -197,7 +194,7 @@ public sealed class LayoutGuard : IDisposable
         }
         catch (Exception ex)
         {
-            Notify(new GuardNotification($"自动恢复异常：{ex.Message}", IsError: true));
+            Notify(new GuardNotification($"自动恢复异常：{ex.Message}", true));
         }
     }
 
@@ -206,7 +203,7 @@ public sealed class LayoutGuard : IDisposable
     {
         var currentIcons = _listView.ReadIcons();
         var grid = LayoutCaptureService.InferGrid(currentIcons);
-        var snapshot = _store.FindBestMatch(grid, topology, currentMode: null);
+        var snapshot = _store.FindBestMatch(grid, topology);
 
         if (snapshot == null)
         {
@@ -221,7 +218,7 @@ public sealed class LayoutGuard : IDisposable
         if (!quality.IsAcceptable(_options.MinMatchRatio, _options.MaxCountDeviation))
         {
             Notify(new GuardNotification(
-                $"匹配「{snapshot.Name}」质量不足（{quality}），已跳过自动恢复", IsError: true));
+                $"匹配「{snapshot.Name}」质量不足（{quality}），已跳过自动恢复", true));
             return;
         }
 
@@ -247,16 +244,5 @@ public sealed class LayoutGuard : IDisposable
     private void Notify(GuardNotification notification)
     {
         Notified?.Invoke(notification);
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        _pollTimer.Dispose();
     }
 }

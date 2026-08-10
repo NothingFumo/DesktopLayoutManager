@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Registry;
@@ -7,15 +6,15 @@ using DesktopLayoutManager.Core.Registry;
 namespace DesktopLayoutManager.Core.Services;
 
 /// <summary>
-/// 文档兼容导出包（对齐《桌面布局全过程与脚本》adasda文 目录结构）：
-/// desktop-icon-layout.json/.txt、screens.json/.txt、IconLayouts.bin、
-/// HKCU-Shell-Bags-1-Desktop.reg、summary.json/.txt、SHA256SUMS.csv。
-/// 产物可与文档脚本互操作、可脱离应用手动恢复。
+///     文档兼容导出包（对齐《桌面布局全过程与脚本》adasda文 目录结构）：
+///     desktop-icon-layout.json/.txt、screens.json/.txt、IconLayouts.bin、
+///     HKCU-Shell-Bags-1-Desktop.reg、summary.json/.txt、SHA256SUMS.csv。
+///     产物可与文档脚本互操作、可脱离应用手动恢复。
 /// </summary>
 public sealed class ExportBundleService
 {
-    private readonly ShellBagStore _shellBag;
     private readonly BackupService _backup;
+    private readonly ShellBagStore _shellBag;
 
     public ExportBundleService(ShellBagStore shellBag, BackupService backup)
     {
@@ -32,7 +31,7 @@ public sealed class ExportBundleService
         // desktop-icon-layout.json：文档格式（Name/Index/X/Y）
         var icons = snapshot.Layout.Icons.Select((icon, i) => new
         {
-            Name = icon.Name,
+            icon.Name,
             Index = i,
             X = icon.PositionX,
             Y = icon.PositionY
@@ -60,10 +59,7 @@ public sealed class ExportBundleService
 
         // IconLayouts.bin：快照字节优先，缺省取当前注册表
         var layoutBytes = snapshot.IconLayoutsBytes ?? _shellBag.ReadIconLayouts();
-        if (layoutBytes != null)
-        {
-            File.WriteAllBytes(Path.Combine(dir, "IconLayouts.bin"), layoutBytes);
-        }
+        if (layoutBytes != null) File.WriteAllBytes(Path.Combine(dir, "IconLayouts.bin"), layoutBytes);
 
         // HKCU-Shell-Bags-1-Desktop.reg
         var regFile = Path.Combine(dir, "HKCU-Shell-Bags-1-Desktop.reg");
@@ -83,11 +79,13 @@ public sealed class ExportBundleService
         {
             SavedAt = snapshot.CreatedAt.ToString("o"),
             Folder = dir,
-            ModeAssumption = snapshot.Screens.Count == 1 ? "single-screen / PC screen only" : "multiple screens detected",
+            ModeAssumption = snapshot.Screens.Count == 1
+                ? "single-screen / PC screen only"
+                : "multiple screens detected",
             ScreenCount = snapshot.Screens.Count,
             IconCount = snapshot.Layout.Icons.Count,
-            Columns = snapshot.Layout.Grid.Columns,
-            Rows = snapshot.Layout.Grid.Rows,
+            snapshot.Layout.Grid.Columns,
+            snapshot.Layout.Grid.Rows,
             IconLayoutsBytes = layoutBytes?.Length ?? 0
         };
         File.WriteAllText(Path.Combine(dir, "summary.json"),

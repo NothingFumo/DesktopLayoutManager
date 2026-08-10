@@ -6,62 +6,65 @@
     KeyDown="Page_KeyDown">
     <Grid Padding="12" RowSpacing="8">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-            <Button Content="载入当前 IconLayouts" Click="Load_Click"/>
-            <Button x:Name="UndoButton" Content="撤销 (Ctrl+Z)" Click="Undo_Click" IsEnabled="False"/>
-            <Button x:Name="ApplyButton" Content="应用到桌面" Click="Apply_Click" IsEnabled="False"/>
-            <Button x:Name="UndoApplyButton" Content="撤销上次应用" Click="UndoApply_Click" IsEnabled="False"/>
-            <TextBlock x:Name="InfoText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <Button Content="载入当前 IconLayouts" Click="Load_Click" />
+            <Button x:Name="UndoButton" Content="撤销 (Ctrl+Z)" Click="Undo_Click" IsEnabled="False" />
+            <Button x:Name="ApplyButton" Content="应用到桌面" Click="Apply_Click" IsEnabled="False" />
+            <Button x:Name="UndoApplyButton" Content="撤销上次应用" Click="UndoApply_Click" IsEnabled="False" />
+            <TextBlock x:Name="InfoText" VerticalAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 
         <!-- 画布占据全部主区 -->
-        <controls:IconCanvas x:Name="HexCanvas" Grid.Row="1" Mode="Compact"/>
+        <controls:IconCanvas x:Name="HexCanvas" Grid.Row="1" Mode="Compact" />
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
-            <TextBox x:Name="IndexBox" Width="50" PlaceholderText="索引"/>
-            <TextBox x:Name="NameBox" Width="200" PlaceholderText="名称"/>
-            <TextBox x:Name="ColBox" Width="50" PlaceholderText="列"/>
-            <TextBox x:Name="RowBox" Width="50" PlaceholderText="行"/>
-            <Button Content="改名" Click="Rename_Click"/>
-            <Button Content="添加" Click="Add_Click"/>
-            <Button Content="删除" Click="Remove_Click"/>
-            <TextBox x:Name="GridBox" Width="90" PlaceholderText="网格 列x行"/>
-            <Button Content="应用网格" Click="SetGrid_Click"/>
+            <TextBox x:Name="IndexBox" Width="50" PlaceholderText="索引" />
+            <TextBox x:Name="NameBox" Width="200" PlaceholderText="名称" />
+            <TextBox x:Name="ColBox" Width="50" PlaceholderText="列" />
+            <TextBox x:Name="RowBox" Width="50" PlaceholderText="行" />
+            <Button Content="改名" Click="Rename_Click" />
+            <Button Content="添加" Click="Add_Click" />
+            <Button Content="删除" Click="Remove_Click" />
+            <TextBox x:Name="GridBox" Width="90" PlaceholderText="网格 列x行" />
+            <Button Content="应用网格" Click="SetGrid_Click" />
         </StackPanel>
 
         <Expander Grid.Row="3" Header="高级（原始字节 / 存档）" HorizontalAlignment="Stretch" IsExpanded="False">
             <StackPanel Spacing="8" Margin="0,8,0,4">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBox x:Name="HexBox" Width="420" FontFamily="Consolas" PlaceholderText="原始十六进制（空格忽略）"/>
-                    <Button Content="应用原始编辑" Click="EditRaw_Click"/>
+                    <TextBox x:Name="HexBox" Width="420" FontFamily="Consolas" PlaceholderText="原始十六进制（空格忽略）" />
+                    <Button Content="应用原始编辑" Click="EditRaw_Click" />
                 </StackPanel>
                 <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="存档：把编辑结果写入注册表 IconLayouts。注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请使用「应用到桌面」。" FontSize="12"/>
-                <Button Content="存档到注册表（自动备份）" Click="Write_Click" HorizontalAlignment="Left"/>
+                           Text="存档：把编辑结果写入注册表 IconLayouts。注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请使用「应用到桌面」。" FontSize="12" />
+                <Button Content="存档到注册表（自动备份）" Click="Write_Click" HorizontalAlignment="Left" />
             </StackPanel>
         </Expander>
-        <TextBlock x:Name="StatusText" Grid.Row="4" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorSuccessBrush}" Margin="0,4,0,0"/>
+        <TextBlock x:Name="StatusText" Grid.Row="4" VerticalAlignment="Center"
+                   Foreground="{ThemeResource SystemFillColorSuccessBrush}" Margin="0,4,0,0" />
 
         <!-- 空状态卡片 -->
-        <Border x:Name="EmptyState" Grid.Row="1" Grid.RowSpan="3" Background="{ThemeResource LayerFillColorDefaultBrush}"
+        <Border x:Name="EmptyState" Grid.Row="1" Grid.RowSpan="3"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
                 CornerRadius="12">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="440">
                 <FontIcon Glyph="&#xE943;" FontSize="48" HorizontalAlignment="Center"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                <TextBlock Text="布局编辑" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="布局编辑" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                 <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            HorizontalAlignment="Center" TextAlignment="Center">
                     载入后画布与桌面 1:1 对照：拖拽图标调整位置（Alt+拖拽交换）、双击改名、增删记录。
                     编辑界面所见即所得；点「应用到桌面」才把布局写入桌面，Ctrl+Z 逐步撤销。
                 </TextBlock>
-                <Button Content="载入当前 IconLayouts" HorizontalAlignment="Center" Click="Load_Click"/>
+                <Button Content="载入当前 IconLayouts" HorizontalAlignment="Center" Click="Load_Click" />
             </StackPanel>
         </Border>
     </Grid>

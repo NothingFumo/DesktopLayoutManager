@@ -75,7 +75,7 @@ public class IconLayoutsEditorTests
     public void 原始十六进制编辑_合法输入生效_非法拒绝()
     {
         var editor = NewEditor();
-        string hex = editor.ToHex();
+        var hex = editor.ToHex();
 
         var result = editor.EditRaw(hex);
         Assert.Equal(90, editor.Data.Records.Count);

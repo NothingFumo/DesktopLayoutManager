@@ -1,39 +1,42 @@
+using Windows.System;
+using Windows.UI;
+using Windows.UI.Core;
 using DesktopLayoutManager.App.Controls;
 using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.IconLayouts;
+using DesktopLayoutManager.Core.Interop;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.System;
-using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
 /// <summary>
-/// 字节编辑页（画布全屏）：载入 IconLayouts → 画布即桌面。
-/// 拖拽移动（Alt+交换）、双击改名、方向键微调、行内所有操作实时写字节，Ctrl+Z 会话撤销。
+///     字节编辑页（画布全屏）：载入 IconLayouts → 画布即桌面。
+///     拖拽移动（Alt+交换）、双击改名、方向键微调、行内所有操作实时写字节，Ctrl+Z 会话撤销。
 /// </summary>
 public sealed partial class HexEditorPage : Page
 {
-    private readonly IconImageService _icons;
-    private IconLayoutsEditor? _editor;
-
-    // 变更追踪
-    private (string Name, int Col, int Row)[]? _originalRecords;
     private readonly HashSet<int> _dirtyIndices = [];
+
+    // 隐藏图标（attrib +h）：文件属性是事实源；画布标记显示，应用布局时跳过
+    private readonly HashSet<string> _hiddenKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly IconImageService _icons;
+
+    // 桌面实时实况：名称(归一化) → (PIDL 身份, 像素位置, 网格位置)
+    private readonly Dictionary<string, (string Pidl, int X, int Y, int Col, int Row)> _liveIcons = [];
     private readonly Stack<string> _opKinds = [];
 
     // 编辑目标：记录索引 → 目标网格位置（初始 = 桌面实况，应用时按此写桌面 → 0 编辑幂等）
     private readonly Dictionary<int, (int Col, int Row)> _targets = [];
+    private IconLayoutsEditor? _editor;
 
-    // 桌面实时实况：名称(归一化) → (PIDL 身份, 像素位置, 网格位置)
-    private readonly Dictionary<string, (string Pidl, int X, int Y, int Col, int Row)> _liveIcons = [];
-
-    // 隐藏图标（attrib +h）：文件属性是事实源；画布标记显示，应用布局时跳过
-    private readonly HashSet<string> _hiddenKeys = new(StringComparer.OrdinalIgnoreCase);
+    // 变更追踪
+    private (string Name, int Col, int Row)[]? _originalRecords;
 
     public HexEditorPage()
     {
@@ -62,11 +65,12 @@ public sealed partial class HexEditorPage : Page
             foreach (var r in _editor.Data.Records)
             {
                 // 初始目标 = 桌面实况位置（缺失项用二进制坐标）
-                string k = NameNormalizer.Normalize(r.Name);
+                var k = NameNormalizer.Normalize(r.Name);
                 _targets[r.Index] = _liveIcons.TryGetValue(k, out var lc)
                     ? (lc.Col, lc.Row)
                     : CoordOf(r.Index);
             }
+
             EmptyState.Visibility = Visibility.Collapsed;
             HexBox.Text = _editor.ToHex();
             ApplyButton.IsEnabled = true;
@@ -81,14 +85,10 @@ public sealed partial class HexEditorPage : Page
 
     private (int Col, int Row) CoordOf(int index)
     {
-        int rows = Math.Max(_editor?.Data.Grid?.Rows ?? 0, 1);
+        var rows = Math.Max(_editor?.Data.Grid?.Rows ?? 0, 1);
         foreach (var c in _editor?.Data.Coordinates ?? [])
-        {
             if (c.Index == index)
-            {
                 return ((int)Math.Round(c.X), c.RowOf(rows));
-            }
-        }
 
         return (0, 0);
     }
@@ -101,21 +101,17 @@ public sealed partial class HexEditorPage : Page
         {
             _hiddenKeys.Clear();
             foreach (var item in AppServices.Visibility.Scan().Where(i => i.IsHidden))
-            {
                 _hiddenKeys.Add(NameNormalizer.Normalize(item.Name));
-            }
 
-            var live = new Core.Interop.ShellFolderView().ReadIcons();
-            var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(
-                live.Select(i => new Core.Interop.DesktopIcon(0, i.Name, i.X, i.Y)).ToList());
+            var live = new ShellFolderView().ReadIcons();
+            var geometry = LayoutGeometryCalculator.FromIcons(
+                live.Select(i => new DesktopIcon(0, i.Name, i.X, i.Y)).ToList());
             foreach (var icon in live)
             {
                 var cell = geometry.CellAt(icon.X, icon.Y, 200, 200);
                 if (cell != null)
-                {
                     _liveIcons[NameNormalizer.Normalize(icon.Name)] =
                         (icon.PidlBase64, icon.X, icon.Y, cell.Value.Col, cell.Value.Row);
-                }
             }
 
             HexCanvas.RealGeometry = geometry;
@@ -128,10 +124,7 @@ public sealed partial class HexEditorPage : Page
 
     private async void RefreshAll()
     {
-        if (_editor == null)
-        {
-            return;
-        }
+        if (_editor == null) return;
 
         UndoButton.IsEnabled = _editor.UndoCount > 0;
         UndoButton.Content = _editor.UndoCount > 0 ? $"撤销 (Ctrl+Z) ×{_editor.UndoCount}" : "撤销 (Ctrl+Z)";
@@ -143,22 +136,19 @@ public sealed partial class HexEditorPage : Page
 
         // 桌面实时实况（画布参考 + 网格行列）
         RefreshLiveCells();
-        Core.Services.LayoutGeometry? realGeometry = HexCanvas.RealGeometry;
-        if (_liveIcons.Count == 0)
-        {
-            realGeometry = null;
-        }
+        var realGeometry = HexCanvas.RealGeometry;
+        if (_liveIcons.Count == 0) realGeometry = null;
 
         HexCanvas.RealGeometry = realGeometry;
-        int syncCount = 0;
+        var syncCount = 0;
         var items = new List<IconCanvasItem>(_editor.Data.Records.Count);
         foreach (var r in _editor.Data.Records)
         {
             var (col, row) = CoordOf(r.Index);
             var image = await _icons.GetIconAsync(r.Name);
-            string key = NameNormalizer.Normalize(r.Name);
-            bool missing = realGeometry != null && !_liveIcons.ContainsKey(key);
-            bool hidden = missing && _hiddenKeys.Contains(key); // 桌面无此图标且文件被 +h → 隐藏
+            var key = NameNormalizer.Normalize(r.Name);
+            var missing = realGeometry != null && !_liveIcons.ContainsKey(key);
+            var hidden = missing && _hiddenKeys.Contains(key); // 桌面无此图标且文件被 +h → 隐藏
 
             // 位置 = 编辑目标（初始 = 桌面实况，拖拽后 = 新目标）→ 0 编辑即桌面现状
             var (placeCol, placeRow) = _targets.TryGetValue(r.Index, out var target)
@@ -167,29 +157,26 @@ public sealed partial class HexEditorPage : Page
 
             // OutOfSync = 编辑目标与桌面实况不一致（初始目标=桌面 → 载入时即使二进制过期也不误报；
             // 拖拽/编辑后目标偏离桌面 → 紫色提示"已编辑未应用"）
-            bool outOfSync = !missing && _liveIcons.TryGetValue(key, out var liveCell)
-                             && (placeCol != liveCell.Col || placeRow != liveCell.Row);
-            if (!missing && !outOfSync)
-            {
-                syncCount++;
-            }
+            var outOfSync = !missing && _liveIcons.TryGetValue(key, out var liveCell)
+                                     && (placeCol != liveCell.Col || placeRow != liveCell.Row);
+            if (!missing && !outOfSync) syncCount++;
 
             items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
-                IsMissing: missing && !hidden, IsDirty: _dirtyIndices.Contains(r.Index),
-                OutOfSync: outOfSync, IsHidden: hidden,
-                DisplayName: NameNormalizer.Normalize(r.Name)));
+                missing && !hidden, _dirtyIndices.Contains(r.Index),
+                outOfSync, hidden,
+                NameNormalizer.Normalize(r.Name)));
         }
 
-        int gridCols = realGeometry != null
-            ? (_liveIcons.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1)
+        var gridCols = realGeometry != null
+            ? _liveIcons.Values.Select(c => c.Col).DefaultIfEmpty(0).Max() + 1
             : Math.Max(_editor.Data.Grid?.Columns ?? 0, 1);
-        int gridRows = realGeometry != null
-            ? (_liveIcons.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1)
+        var gridRows = realGeometry != null
+            ? _liveIcons.Values.Select(c => c.Row).DefaultIfEmpty(0).Max() + 1
             : Math.Max(_editor.Data.Grid?.Rows ?? 0, 1);
         HexCanvas.GridColumns = gridCols;
         HexCanvas.GridRows = gridRows;
 
-        int loadedIcons = items.Count(i => i.Icon != null);
+        var loadedIcons = items.Count(i => i.Icon != null);
         InfoText.Text = realGeometry != null
             ? $"{_editor.Data.Records.Count} 条记录 · 桌面几何 {realGeometry.CellWidth:0}x{realGeometry.CellHeight:0}px · 桌面网格 {HexCanvas.GridColumns}x{HexCanvas.GridRows} · 一致 {syncCount} 条 · 图标 {loadedIcons}/{items.Count} · 已修改 {_dirtyIndices.Count} 条"
             : $"{_editor.Data.Records.Count} 条记录 · 网格 {_editor.Data.Grid?.Label ?? "?"} · 已修改 {_dirtyIndices.Count} 条（桌面不可读）";
@@ -201,23 +188,20 @@ public sealed partial class HexEditorPage : Page
 
     // ---------- 画布事件 ----------
 
-    private void OnIconDropped(string name, int col, int row) => ApplyCoordinate(name, col, row, "坐标");
+    private void OnIconDropped(string name, int col, int row)
+    {
+        ApplyCoordinate(name, col, row, "坐标");
+    }
 
     private void OnIconSwapRequested(string name, int col, int row)
     {
-        if (_editor == null)
-        {
-            return;
-        }
+        if (_editor == null) return;
 
         try
         {
-            int dragged = FindIndexByName(name);
-            int target = FindIndexAtCell(col, row);
-            if (dragged < 0 || target < 0 || dragged == target)
-            {
-                return;
-            }
+            var dragged = FindIndexByName(name);
+            var target = FindIndexAtCell(col, row);
+            if (dragged < 0 || target < 0 || dragged == target) return;
 
             var result = _editor.SwapCoordinates(dragged, target);
             if (_targets.TryGetValue(dragged, out var td) && _targets.TryGetValue(target, out var tt))
@@ -237,18 +221,12 @@ public sealed partial class HexEditorPage : Page
 
     private void OnRenameRequested(string oldName, string newName)
     {
-        if (_editor == null)
-        {
-            return;
-        }
+        if (_editor == null) return;
 
         try
         {
-            int index = FindIndexByName(oldName);
-            if (index < 0)
-            {
-                return;
-            }
+            var index = FindIndexByName(oldName);
+            if (index < 0) return;
 
             var result = _editor.RenameRecord(index, newName);
             RecordOp("改名", index);
@@ -262,36 +240,23 @@ public sealed partial class HexEditorPage : Page
 
     private int FindIndexByName(string name)
     {
-        if (_editor == null)
-        {
-            return -1;
-        }
+        if (_editor == null) return -1;
 
-        for (int i = 0; i < _editor.Data.Records.Count; i++)
-        {
+        for (var i = 0; i < _editor.Data.Records.Count; i++)
             if (_editor.Data.Records[i].Name == name)
-            {
                 return i;
-            }
-        }
 
         return -1;
     }
 
     private int FindIndexAtCell(int col, int row)
     {
-        if (_editor == null)
-        {
-            return -1;
-        }
+        if (_editor == null) return -1;
 
-        for (int i = 0; i < _editor.Data.Records.Count; i++)
+        for (var i = 0; i < _editor.Data.Records.Count; i++)
         {
             var (c, r) = CoordOf(i);
-            if (c == col && r == row)
-            {
-                return i;
-            }
+            if (c == col && r == row) return i;
         }
 
         return -1;
@@ -302,45 +267,32 @@ public sealed partial class HexEditorPage : Page
     private void RecordOp(string kind, params int[] indices)
     {
         _opKinds.Push(kind);
-        foreach (var i in indices)
-        {
-            _dirtyIndices.Add(i);
-        }
+        foreach (var i in indices) _dirtyIndices.Add(i);
     }
 
     private void RecomputeDirty()
     {
-        if (_editor == null || _originalRecords == null)
-        {
-            return;
-        }
+        if (_editor == null || _originalRecords == null) return;
 
         _dirtyIndices.Clear();
-        for (int i = 0; i < _editor.Data.Records.Count && i < _originalRecords.Length; i++)
+        for (var i = 0; i < _editor.Data.Records.Count && i < _originalRecords.Length; i++)
         {
             var original = _originalRecords[i];
             var current = _editor.Data.Records[i];
-            if (current.Name != original.Name || CoordOf(i) != (original.Col, original.Row))
-            {
-                _dirtyIndices.Add(i);
-            }
+            if (current.Name != original.Name || CoordOf(i) != (original.Col, original.Row)) _dirtyIndices.Add(i);
         }
 
         if (_editor.Data.Records.Count != _originalRecords.Length)
-        {
-            for (int i = 0; i < _editor.Data.Records.Count; i++)
-            {
+            for (var i = 0; i < _editor.Data.Records.Count; i++)
                 _dirtyIndices.Add(i);
-            }
-        }
     }
 
     // ---------- 撤销 ----------
 
     private void Page_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        bool ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(CoreVirtualKeyStates.Down);
         if (ctrl && e.Key == VirtualKey.Z)
         {
             Undo_Click(sender, new RoutedEventArgs());
@@ -350,18 +302,12 @@ public sealed partial class HexEditorPage : Page
 
     private void Undo_Click(object sender, RoutedEventArgs e)
     {
-        if (_editor == null || _editor.UndoCount == 0)
-        {
-            return;
-        }
+        if (_editor == null || _editor.UndoCount == 0) return;
 
         try
         {
             var result = _editor.Undo();
-            if (_opKinds.Count > 0)
-            {
-                _opKinds.Pop();
-            }
+            if (_opKinds.Count > 0) _opKinds.Pop();
 
             RecomputeDirty();
             AfterOp(result.Summary);
@@ -376,28 +322,19 @@ public sealed partial class HexEditorPage : Page
 
     private int GetIndex()
     {
-        if (!int.TryParse(IndexBox.Text, out int index))
-        {
-            throw new FormatException("索引必须为数字。");
-        }
+        if (!int.TryParse(IndexBox.Text, out var index)) throw new FormatException("索引必须为数字。");
 
         return index;
     }
 
     private void ApplyCoordinate(string name, int col, int row, string kind)
     {
-        if (_editor == null)
-        {
-            return;
-        }
+        if (_editor == null) return;
 
         try
         {
-            int index = FindIndexByName(name);
-            if (index < 0)
-            {
-                return;
-            }
+            var index = FindIndexByName(name);
+            if (index < 0) return;
 
             _targets[index] = (col, row);
             var result = _editor.SetCoordinate(index, col, row);
@@ -415,7 +352,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             RequireEditor();
-            int index = GetIndex();
+            var index = GetIndex();
             var result = _editor!.RenameRecord(index, NameBox.Text.Trim());
             RecordOp("改名", index);
             AfterOp(result.Summary);
@@ -433,8 +370,8 @@ public sealed partial class HexEditorPage : Page
             RequireEditor();
             var name = string.IsNullOrWhiteSpace(NameBox.Text) ? $"新图标{DateTime.Now:HHmmss}.lnk" : NameBox.Text.Trim();
             var result = _editor!.AddRecord(name, IconKind.Item,
-                int.TryParse(ColBox.Text, out int col) ? col : 0,
-                int.TryParse(RowBox.Text, out int row) ? row : 0);
+                int.TryParse(ColBox.Text, out var col) ? col : 0,
+                int.TryParse(RowBox.Text, out var row) ? row : 0);
             _targets[_editor.Data.Records.Count - 1] = (col, row);
             _dirtyIndices.Add(_editor.Data.Records.Count - 1);
             _opKinds.Push("新增");
@@ -451,7 +388,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             RequireEditor();
-            int index = GetIndex();
+            var index = GetIndex();
             var result = _editor!.RemoveRecord(index);
             _targets.Remove(index);
             RecomputeDirty();
@@ -499,42 +436,33 @@ public sealed partial class HexEditorPage : Page
 
     private async void Write_Click(object sender, RoutedEventArgs e)
     {
-        if (_editor == null)
-        {
-            return;
-        }
+        if (_editor == null) return;
 
         var summary = BuildChangeSummary();
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = "存档到注册表",
-            Content = $"变更摘要：{summary}\n\n将编辑后的字节写入注册表 IconLayouts（自动备份原值）。\n注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请用「应用到桌面」。继续？",
+            Content =
+                $"变更摘要：{summary}\n\n将编辑后的字节写入注册表 IconLayouts（自动备份原值）。\n注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请用「应用到桌面」。继续？",
             PrimaryButtonText = "存档",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         try
         {
             // 存档 = 当前编辑状态：先把目标位置同步进二进制
             foreach (var kv in _targets)
-            {
                 if (kv.Key < _editor.Data.Records.Count)
                 {
                     var (col, row) = CoordOf(kv.Key);
                     if (col != kv.Value.Col || row != kv.Value.Row)
-                    {
                         _editor.SetCoordinate(kv.Key, kv.Value.Col, kv.Value.Row);
-                    }
                 }
-            }
 
-            string backupDir = _editor.WriteToRegistry();
+            var backupDir = _editor.WriteToRegistry();
             ShowStatus($"已写回 {_editor.Bytes.Length} 字节；备份在 {backupDir}");
             AppServices.History.Append($"字节编辑写回注册表（{_editor.Bytes.Length} 字节）", GuardEventLevel.Success);
         }
@@ -548,13 +476,13 @@ public sealed partial class HexEditorPage : Page
     {
         var counts = _opKinds.GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
         var parts = new List<string>();
-        if (counts.TryGetValue("坐标", out int c)) parts.Add($"{c} 条坐标变更");
-        if (counts.TryGetValue("交换", out int s)) parts.Add($"{s} 次交换");
-        if (counts.TryGetValue("改名", out int r)) parts.Add($"{r} 条改名");
-        if (counts.TryGetValue("新增", out int a)) parts.Add($"{a} 条新增");
-        if (counts.TryGetValue("删除", out int d)) parts.Add($"{d} 条删除");
-        if (counts.TryGetValue("网格", out int g)) parts.Add($"{g} 次网格调整");
-        if (counts.TryGetValue("原始编辑", out int raw)) parts.Add($"{raw} 次原始编辑");
+        if (counts.TryGetValue("坐标", out var c)) parts.Add($"{c} 条坐标变更");
+        if (counts.TryGetValue("交换", out var s)) parts.Add($"{s} 次交换");
+        if (counts.TryGetValue("改名", out var r)) parts.Add($"{r} 条改名");
+        if (counts.TryGetValue("新增", out var a)) parts.Add($"{a} 条新增");
+        if (counts.TryGetValue("删除", out var d)) parts.Add($"{d} 条删除");
+        if (counts.TryGetValue("网格", out var g)) parts.Add($"{g} 次网格调整");
+        if (counts.TryGetValue("原始编辑", out var raw)) parts.Add($"{raw} 次原始编辑");
         return parts.Count > 0 ? string.Join("、", parts) : "无变更";
     }
 
@@ -566,10 +494,7 @@ public sealed partial class HexEditorPage : Page
     /// <summary>把编辑结果应用到桌面：按名称（归一化）匹配，像素 = 桌面几何映射。</summary>
     private void Apply_Click(object sender, RoutedEventArgs e)
     {
-        if (_editor == null)
-        {
-            return;
-        }
+        if (_editor == null) return;
 
         try
         {
@@ -578,15 +503,15 @@ public sealed partial class HexEditorPage : Page
             UndoApplyButton.IsEnabled = true;
 
             // PIDL 方案：按 shell 身份定位（对改名/显示名变化免疫），0 编辑目标=当前 → 幂等
-            var view = new Core.Interop.ShellFolderView();
-            var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(
-                _liveIcons.Values.Select(i => new Core.Interop.DesktopIcon(0, "", i.X, i.Y)).ToList());
+            var view = new ShellFolderView();
+            var geometry = LayoutGeometryCalculator.FromIcons(
+                _liveIcons.Values.Select(i => new DesktopIcon(0, "", i.X, i.Y)).ToList());
             var targets = new List<(string Pidl, int X, int Y)>();
-            int missing = 0;
-            int hiddenSkipped = 0;
+            var missing = 0;
+            var hiddenSkipped = 0;
             foreach (var r in _editor.Data.Records)
             {
-                string key = NameNormalizer.Normalize(r.Name);
+                var key = NameNormalizer.Normalize(r.Name);
                 if (_hiddenKeys.Contains(key))
                 {
                     hiddenSkipped++; // 隐藏图标不参与应用（IFolderView 中不存在）
@@ -598,16 +523,12 @@ public sealed partial class HexEditorPage : Page
                     : CoordOf(r.Index);
                 var px = geometry.CellRect(col, row);
                 if (_liveIcons.TryGetValue(key, out var live))
-                {
                     targets.Add((live.Pidl, (int)px.X, (int)px.Y));
-                }
                 else
-                {
                     missing++;
-                }
             }
 
-            int applied = view.SetPositions(targets);
+            var applied = view.SetPositions(targets);
 
             AppServices.History.Append($"布局编辑应用：{applied} 个图标到位，{missing} 个缺失，{hiddenSkipped} 个隐藏跳过");
             ShowStatus($"已应用 {applied} 个图标到桌面（缺失 {missing}，隐藏 {hiddenSkipped} 个跳过）");
@@ -625,10 +546,7 @@ public sealed partial class HexEditorPage : Page
         try
         {
             var undo = AppServices.Undo.Load();
-            if (undo == null)
-            {
-                return;
-            }
+            if (undo == null) return;
 
             var result = AppServices.Restore.Restore(undo.Layout);
             AppServices.Undo.Clear();
@@ -645,10 +563,7 @@ public sealed partial class HexEditorPage : Page
 
     private void RequireEditor()
     {
-        if (_editor == null)
-        {
-            throw new InvalidOperationException("请先载入 IconLayouts。");
-        }
+        if (_editor == null) throw new InvalidOperationException("请先载入 IconLayouts。");
     }
 
     private void AfterOp(string summary)

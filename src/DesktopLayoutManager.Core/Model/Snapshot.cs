@@ -1,8 +1,8 @@
 namespace DesktopLayoutManager.Core.Model;
 
 /// <summary>
-/// 一次保存的完整现场 = Layout + 屏幕状态 + 视图状态 + 原始 <c>IconLayouts</c> 字节。
-/// 是恢复的唯一数据源。
+///     一次保存的完整现场 = Layout + 屏幕状态 + 视图状态 + 原始 <c>IconLayouts</c> 字节。
+///     是恢复的唯一数据源。
 /// </summary>
 public sealed record Snapshot
 {

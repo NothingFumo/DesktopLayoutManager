@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DesktopLayoutManager.Core.Registry;
 
 namespace DesktopLayoutManager.Core.Services;
@@ -10,15 +11,15 @@ public sealed record CacheResetResult(
     bool RestoredViewState);
 
 /// <summary>
-/// 缓存重置流程（文档 6.2 验证过的方案）：
-/// 备份 → 停止 Explorer → 删除整个桌面 Bag 键（保留非布局视图值）→ 写回视图值 → 启动 Explorer。
-/// 只删 IconLayouts 无效（Explorer 重启后旧多模式布局会重生），必须整键删除。
-/// 失败时自动回滚已备份的注册表值。
+///     缓存重置流程（文档 6.2 验证过的方案）：
+///     备份 → 停止 Explorer → 删除整个桌面 Bag 键（保留非布局视图值）→ 写回视图值 → 启动 Explorer。
+///     只删 IconLayouts 无效（Explorer 重启后旧多模式布局会重生），必须整键删除。
+///     失败时自动回滚已备份的注册表值。
 /// </summary>
 public sealed class CacheResetService
 {
-    private readonly ShellBagStore _shellBag;
     private readonly BackupService _backup;
+    private readonly ShellBagStore _shellBag;
 
     public CacheResetService(ShellBagStore shellBag, BackupService backup)
     {
@@ -36,10 +37,7 @@ public sealed class CacheResetService
             backupDir = _backup.CreateBackup();
 
             // 2. 停止 Explorer
-            if (!ExplorerService.Stop())
-            {
-                return new CacheResetResult(false, "无法停止 Explorer，已中止。", backupDir, false);
-            }
+            if (!ExplorerService.Stop()) return new CacheResetResult(false, "无法停止 Explorer，已中止。", backupDir, false);
 
             try
             {
@@ -75,19 +73,14 @@ public sealed class CacheResetService
 
     private static void Rollback(string backupDir)
     {
-        if (backupDir == null || !Directory.Exists(backupDir))
-        {
-            return;
-        }
+        if (backupDir == null || !Directory.Exists(backupDir)) return;
 
         var regFile = Path.Combine(backupDir, "01-HKCU-Shell-Bags-1-Desktop.reg");
         if (File.Exists(regFile))
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("reg.exe", $"import \"{regFile}\"")
+            Process.Start(new ProcessStartInfo("reg.exe", $"import \"{regFile}\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true
             })?.WaitForExit(10_000);
-        }
     }
 }

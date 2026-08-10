@@ -20,17 +20,18 @@ public sealed partial class DashboardPage : Page
         RefreshEvents();
         AppServices.Guard!.Notified += _ =>
         {
-            DispatcherQueue.TryEnqueue(() => { RefreshGuardStatus(); RefreshEvents(); });
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                RefreshGuardStatus();
+                RefreshEvents();
+            });
         };
     }
 
     private void RefreshGuardStatus()
     {
         var guard = AppServices.Guard;
-        if (guard == null)
-        {
-            return;
-        }
+        if (guard == null) return;
 
         GuardToggleButton.Content = guard.IsRunning ? "停止守护" : "启动守护";
         GuardStatusText.Text = guard.IsRunning ? "守护状态：运行中" : "守护状态：已停止";
@@ -50,19 +51,12 @@ public sealed partial class DashboardPage : Page
     private void GuardToggle_Click(object sender, RoutedEventArgs e)
     {
         var guard = AppServices.Guard;
-        if (guard == null)
-        {
-            return;
-        }
+        if (guard == null) return;
 
         if (guard.IsRunning)
-        {
             guard.Stop();
-        }
         else
-        {
             guard.Start();
-        }
 
         RefreshGuardStatus();
     }
@@ -97,7 +91,8 @@ public sealed partial class DashboardPage : Page
 
             AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
             var result = AppServices.Restore.Restore(latest.Layout);
-            AppServices.History.Append($"已恢复「{latest.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标", GuardEventLevel.Success);
+            AppServices.History.Append($"已恢复「{latest.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标",
+                GuardEventLevel.Success);
             RefreshGuardStatus();
             RefreshEvents();
         }
@@ -113,10 +108,7 @@ public sealed partial class DashboardPage : Page
         try
         {
             var undo = AppServices.Undo.Load();
-            if (undo == null)
-            {
-                return;
-            }
+            if (undo == null) return;
 
             var result = AppServices.Restore.Restore(undo.Layout);
             AppServices.Undo.Clear();
@@ -135,10 +127,7 @@ public sealed partial class DashboardPage : Page
     {
         try
         {
-            if (ModeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string mode)
-            {
-                return;
-            }
+            if (ModeCombo.SelectedItem is not ComboBoxItem item || item.Tag is not string mode) return;
 
             var displayMode = mode switch
             {
@@ -150,7 +139,7 @@ public sealed partial class DashboardPage : Page
             };
 
             var switcher = new DisplaySwitcher();
-            switcher.Switch(displayMode, 8);
+            switcher.Switch(displayMode);
 
             var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
             var icons = AppServices.ListView.ReadIcons();
@@ -159,7 +148,8 @@ public sealed partial class DashboardPage : Page
             if (matched != null)
             {
                 var result = AppServices.Restore.Restore(matched.Layout);
-                AppServices.History.Append($"模式切换后恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount}", GuardEventLevel.Success);
+                AppServices.History.Append($"模式切换后恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount}",
+                    GuardEventLevel.Success);
             }
             else
             {

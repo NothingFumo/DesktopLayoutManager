@@ -14,7 +14,7 @@ public enum IconKind
 }
 
 /// <summary>
-/// 桌面上的一个图标条目。名称是恢复时的匹配键（按名称恢复比按索引稳定）。
+///     桌面上的一个图标条目。名称是恢复时的匹配键（按名称恢复比按索引稳定）。
 /// </summary>
 public sealed record IconEntry(
     string Name,

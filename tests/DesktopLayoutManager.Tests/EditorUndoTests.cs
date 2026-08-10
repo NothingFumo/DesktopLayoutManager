@@ -1,5 +1,4 @@
 using DesktopLayoutManager.Core.IconLayouts;
-using DesktopLayoutManager.Core.Model;
 
 namespace DesktopLayoutManager.Tests;
 
@@ -47,19 +46,13 @@ public class EditorUndoTests
     public void 撤销栈_上限裁剪()
     {
         var editor = NewEditor();
-        for (int i = 0; i < 70; i++)
-        {
-            editor.RenameRecord(3, $"名称{i}");
-        }
+        for (var i = 0; i < 70; i++) editor.RenameRecord(3, $"名称{i}");
 
         Assert.Equal(64, editor.UndoCount);
 
         // 70 次改名（名称0..名称69），栈保留最新 64 步（S68..S5），
         // 撤销 64 次落到 S5 = 名称5
-        for (int i = 0; i < 64; i++)
-        {
-            editor.Undo();
-        }
+        for (var i = 0; i < 64; i++) editor.Undo();
 
         Assert.Equal("名称5", editor.Data.Records[3].Name);
     }

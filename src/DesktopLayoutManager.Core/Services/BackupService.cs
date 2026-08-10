@@ -1,12 +1,11 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
-using DesktopLayoutManager.Core.Model;
 
 namespace DesktopLayoutManager.Core.Services;
 
 /// <summary>
-/// 备份服务：任何写操作前调用，生成带时间戳的备份目录（复用文档脚本三结构 + SHA256 校验和）。
+///     备份服务：任何写操作前调用，生成带时间戳的备份目录（复用文档脚本三结构 + SHA256 校验和）。
 /// </summary>
 public sealed class BackupService
 {
@@ -50,19 +49,18 @@ public sealed class BackupService
             {
                 RegistryKey = key,
                 File = file,
-                ExitCode = p.ExitCode,
+                p.ExitCode,
                 Exists = File.Exists(target),
                 Bytes = File.Exists(target) ? new FileInfo(target).Length : 0
             });
         }
 
         // 原始 IconLayouts
-        using (var reg = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Bags\1\Desktop"))
+        using (var reg = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                   @"Software\Microsoft\Windows\Shell\Bags\1\Desktop"))
         {
             if (reg?.GetValue("IconLayouts") is byte[] layout)
-            {
                 File.WriteAllBytes(Path.Combine(dir, "IconLayouts.bin"), layout);
-            }
         }
 
         // 屏幕状态
@@ -74,9 +72,11 @@ public sealed class BackupService
             WorkingArea = s.WorkingArea.ToString(),
             s.BitsPerPixel
         }).ToList();
-        File.WriteAllText(Path.Combine(dir, "screens.json"), JsonSerializer.Serialize(screens, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(dir, "screens.json"),
+            JsonSerializer.Serialize(screens, new JsonSerializerOptions { WriteIndented = true }));
 
-        File.WriteAllText(Path.Combine(dir, "export-status.json"), JsonSerializer.Serialize(status, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(dir, "export-status.json"),
+            JsonSerializer.Serialize(status, new JsonSerializerOptions { WriteIndented = true }));
 
         WriteChecksums(dir);
         return dir;
@@ -86,13 +86,11 @@ public sealed class BackupService
     public static void WriteChecksums(string dir)
     {
         var sumsFile = Path.Combine(dir, "SHA256SUMS.csv");
-        if (File.Exists(sumsFile))
-        {
-            File.Delete(sumsFile);
-        }
+        if (File.Exists(sumsFile)) File.Delete(sumsFile);
 
         var lines = new List<string> { "File,Algorithm,Hash" };
-        foreach (var file in Directory.EnumerateFiles(dir).Where(f => Path.GetFileName(f) != "SHA256SUMS.csv").OrderBy(Path.GetFileName))
+        foreach (var file in Directory.EnumerateFiles(dir).Where(f => Path.GetFileName(f) != "SHA256SUMS.csv")
+                     .OrderBy(Path.GetFileName))
         {
             var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
             lines.Add($"{Path.GetFileName(file)},SHA256,{hash}");

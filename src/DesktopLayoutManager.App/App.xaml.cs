@@ -61,6 +61,13 @@ public partial class App : Application
         _trayOnly = cmd.Contains("--tray");
         _cleanDisplayCache = cmd.Contains("--clean-display-cache");
 
+        // CLI 命令模式：跳过单实例（与 GUI 无共享写状态），执行后退出，不初始化 UI
+        if (TryRunCli(cmd))
+        {
+            Exit();
+            return;
+        }
+
         // 单实例（守护 + 托盘要求）
         _singleInstanceMutex = new Mutex(true, "DesktopLayoutManager.SingleInstance", out bool isNew);
         if (!isNew)
@@ -123,6 +130,41 @@ public partial class App : Application
         return CallWindowProcW(_originalWndProc, hWnd, msg, wParam, lParam);
     }
 
+    /// <summary>
+    /// 命令行命令模式（借鉴 DesktopIconLayout 的 --capture/--restore）：
+    /// --capture &lt;json&gt; 采集当前布局到文件；--restore &lt;json&gt; 恢复文件中的布局并输出结果。
+    /// 跳过单实例检查：capture 只读、restore 写桌面位置（不改变拓扑，守护不触发），与 GUI 并行安全。
+    /// </summary>
+    private static bool TryRunCli(string[] args)
+    {
+        int i = Array.IndexOf(args, "--capture");
+        if (i >= 0 && i + 1 < args.Length)
+        {
+            var snapshot = AppServices.Capture.Capture($"CLI {DateTime.Now:yyyy-MM-dd HH:mm}");
+            SnapshotStore.SaveToFile(args[i + 1], snapshot);
+            Console.WriteLine($"已采集 {snapshot.Layout.Icons.Count} 个图标 → {args[i + 1]}");
+            return true;
+        }
+
+        i = Array.IndexOf(args, "--restore");
+        if (i >= 0 && i + 1 < args.Length)
+        {
+            var snapshot = SnapshotStore.LoadFromFile(args[i + 1]);
+            if (snapshot == null)
+            {
+                Console.Error.WriteLine($"布局文件无效：{args[i + 1]}");
+                return true;
+            }
+
+            AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
+            var result = AppServices.Restore.Restore(snapshot.Layout);
+            Console.WriteLine($"已恢复 {result.RestoredCount}/{result.CurrentIconCount} 个图标");
+            return true;
+        }
+
+        return false;
+    }
+
     private void OnGuardNotified(Core.Guard.GuardNotification notification)
     {
         AppServices.History.Append(notification.Message,
@@ -148,11 +190,14 @@ public partial class App : Application
         }
 
         List<MenuItem> items = BuildTrayItems();
+        _trayItems = items;
         _tray.MenuProvider = () => BuildTrayItems();
     }
 
     private List<MenuItem> BuildTrayItems()
     {
+        var groupHideItem = new MenuItem { Text = "按组隐藏图标" };
+        groupHideItem.Children.AddRange(BuildGroupHideItems());
         var items = new List<MenuItem>
         {
             new() { Text = "打开主界面" },
@@ -168,6 +213,10 @@ public partial class App : Application
                 new() { Text = "仅第二屏幕 external" }
             }},
             new() { IsSeparator = true },
+            new() { Text = "隐藏全部图标" },
+            new() { Text = "显示全部图标" },
+            groupHideItem,
+            new() { IsSeparator = true },
             new() { Text = "自动守护", IsChecked = AppServices.Guard?.IsRunning == true },
             new() { Text = "开机自启", IsChecked = AppServices.IsAutoStartEnabled },
             new() { IsSeparator = true },
@@ -176,14 +225,34 @@ public partial class App : Application
         return items;
     }
 
+    private List<MenuItem> BuildGroupHideItems()
+    {
+        var items = new List<MenuItem> { new() { Text = "全部" } };
+        foreach (var group in AppServices.Groups.Groups)
+        {
+            items.Add(new() { Text = group.Name });
+        }
+
+        return items;
+    }
+
+    private static List<MenuItem> _trayItems = [];
+
     private void OnTrayMenuClicked(int id, bool? isChecked)
     {
-        switch (id)
+        var item = FindMenuItem(_trayItems, (uint)id);
+        if (item == null)
         {
-            case 1: // 打开主界面
+            return;
+        }
+
+        // 纯文本分发（NativeTrayIcon 按构建顺序分配 id，动态组子菜单使固定 id 不可靠）
+        switch (item.Text)
+        {
+            case "打开主界面":
                 ShowMainWindow();
                 break;
-            case 3: // 采集并保存
+            case "采集并保存布局":
                 try
                 {
                     var snapshot = AppServices.Capture.Capture($"布局 {DateTime.Now:yyyy-MM-dd HH:mm}");
@@ -196,42 +265,113 @@ public partial class App : Application
                 }
 
                 break;
-            case 4: // 立即恢复上次布局
+            case "立即恢复上次布局":
                 RestoreLatestFromTray();
                 break;
-            case 5: // 撤销上次恢复
+            case "撤销上次恢复":
                 UndoFromTray();
                 break;
-            case 7: // 扩展
-            case 8:
-            case 9:
-            case 10:
-                SwitchModeFromTray(id - 6);
+            case "扩展 extend":
+                SwitchModeFromTray((int)Core.Model.DisplayMode.Extend);
                 break;
-            case 12: // 自动守护
-                if (AppServices.Guard == null)
+            case "仅电脑屏幕 internal":
+                SwitchModeFromTray((int)Core.Model.DisplayMode.Internal);
+                break;
+            case "复制 clone":
+                SwitchModeFromTray((int)Core.Model.DisplayMode.Clone);
+                break;
+            case "仅第二屏幕 external":
+                SwitchModeFromTray((int)Core.Model.DisplayMode.External);
+                break;
+            case "隐藏全部图标":
+                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                break;
+            case "显示全部图标":
+                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => i.IsHidden).Select(i => i.FullPath).ToList(), hide: false);
+                break;
+            case "全部":
+                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                break;
+            case "自动守护":
+                if (AppServices.Guard != null)
                 {
-                    break;
+                    if (AppServices.Guard.IsRunning)
+                    {
+                        AppServices.Guard.Stop();
+                    }
+                    else
+                    {
+                        AppServices.Guard.Start();
+                    }
+
+                    BuildTrayMenu();
                 }
 
-                if (AppServices.Guard.IsRunning)
-                {
-                    AppServices.Guard.Stop();
-                }
-                else
-                {
-                    AppServices.Guard.Start();
-                }
-
-                BuildTrayMenu();
                 break;
-            case 13: // 开机自启
+            case "开机自启":
                 AppServices.IsAutoStartEnabled = !AppServices.IsAutoStartEnabled;
                 BuildTrayMenu();
                 break;
-            case 15: // 退出
+            case "退出":
                 Exit();
                 break;
+            default:
+                // 按组隐藏：组名子项 → 组内图标（名称归一化键 → 桌面路径）
+                var group = AppServices.Groups.Groups.FirstOrDefault(g => g.Name == item.Text);
+                if (group != null)
+                {
+                    var keys = new HashSet<string>(AppServices.Groups.IconsIn(group.Id),
+                        StringComparer.OrdinalIgnoreCase);
+                    var paths = AppServices.Visibility.Scan()
+                        .Where(i => !i.IsHidden && keys.Contains(NameNormalizer.Normalize(i.Name)))
+                        .Select(i => i.FullPath).ToList();
+                    HideIconsFromTray(paths);
+                }
+
+                break;
+        }
+    }
+
+    private static MenuItem? FindMenuItem(IReadOnlyList<MenuItem> items, uint id)
+    {
+        foreach (var item in items)
+        {
+            if (item.Id == id)
+            {
+                return item;
+            }
+
+            if (item.Children.Count > 0 && FindMenuItem(item.Children, id) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>托盘批量显隐（直接执行 + 气泡通知；显隐可逆，无需确认）。</summary>
+    private void HideIconsFromTray(IReadOnlyList<string> paths, bool hide = true)
+    {
+        try
+        {
+            var result = hide
+                ? AppServices.Visibility.Hide(paths)
+                : AppServices.Visibility.Show(paths);
+            if (result.Success == 0)
+            {
+                _tray?.ShowBalloon(hide ? "没有可隐藏的图标" : "没有已隐藏的图标", "桌面无对应状态图标。");
+                return;
+            }
+
+            _tray?.ShowBalloon(hide ? "已隐藏" : "已显示",
+                hide
+                    ? $"已隐藏 {result.Success} 个图标（托盘可一键显示）"
+                    : $"已显示 {result.Success} 个图标（位置已还原）");
+        }
+        catch (Exception ex)
+        {
+            _tray?.ShowBalloon(hide ? "隐藏失败" : "显示失败", ex.Message, true);
         }
     }
 

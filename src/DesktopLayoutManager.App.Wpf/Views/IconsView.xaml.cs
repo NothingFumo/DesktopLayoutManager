@@ -1,12 +1,364 @@
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using DesktopLayoutManager.App.Wpf.Services;
+using DesktopLayoutManager.Core.Services;
 
 namespace DesktopLayoutManager.App.Wpf.Views;
 
-/// <summary>图标管理页（WPF 移植中）。</summary>
+/// <summary>图标管理页（WPF 版）：显隐 + 分组 + 批量操作。</summary>
 public partial class IconsView : UserControl
 {
+    public sealed class IconRow : System.ComponentModel.INotifyPropertyChanged
+    {
+        public string Name { get; init; } = "";
+        public string FullPath { get; init; } = "";
+        public bool IsHidden { get; init; }
+        public string GroupName { get; init; } = "";
+
+        private ImageSource? _icon;
+        public ImageSource? Icon
+        {
+            get => _icon;
+            set
+            {
+                _icon = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Icon)));
+            }
+        }
+
+        public string StateText => IsHidden ? "已隐藏" : "";
+        public Brush StateColor => IsHidden
+            ? new SolidColorBrush(Color.FromRgb(150, 150, 150))
+            : new SolidColorBrush(Color.FromRgb(16, 124, 16));
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    private const string AllFilter = "__all__";
+    private const string UngroupedFilter = "__ungrouped__";
+
+    private readonly IconImageService _icons;
+    private readonly List<IconRow> Rows = [];
+
     public IconsView()
     {
         InitializeComponent();
+        _icons = new IconImageService(Dispatcher);
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e) => RefreshAll();
+
+    private void RefreshAll()
+    {
+        Rows.Clear();
+        var items = AppServices.Visibility.Scan();
+        int hiddenCount = 0;
+        foreach (var item in items)
+        {
+            if (item.IsHidden)
+            {
+                hiddenCount++;
+            }
+
+            string groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
+            Rows.Add(new IconRow
+            {
+                Name = item.Name,
+                FullPath = item.FullPath,
+                IsHidden = item.IsHidden,
+                GroupName = AppServices.Groups.GroupName(groupId) ?? ""
+            });
+        }
+
+        IconList.ItemsSource = Rows;
+        _ = LoadIconsAsync(items);
+        RefreshGroupCombo();
+        UpdateStatus();
+    }
+
+    private async Task LoadIconsAsync(IReadOnlyList<IconVisibilityService.DesktopItemInfo> items)
+    {
+        foreach (var item in items)
+        {
+            var image = await _icons.GetIconAsync(item.Name);
+            if (image == null)
+            {
+                continue;
+            }
+
+            var row = Rows.FirstOrDefault(r => string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
+            if (row != null)
+            {
+                row.Icon = image;
+            }
+        }
+    }
+
+    private void RefreshGroupCombo()
+    {
+        var current = GroupCombo.SelectedItem as string;
+        GroupCombo.Items.Clear();
+        GroupCombo.Items.Add(AllFilter);
+        GroupCombo.Items.Add(UngroupedFilter);
+        foreach (var group in AppServices.Groups.Groups)
+        {
+            GroupCombo.Items.Add(group.Name);
+        }
+
+        GroupCombo.SelectedItem = current ?? AllFilter;
+    }
+
+    private string? CurrentGroupId()
+    {
+        string? selected = GroupCombo.SelectedItem as string;
+        if (selected == null || selected == AllFilter || selected == UngroupedFilter)
+        {
+            return null;
+        }
+
+        return AppServices.Groups.Groups.FirstOrDefault(g => g.Name == selected)?.Id;
+    }
+
+    private void SelectAll_Click(object sender, RoutedEventArgs e) => IconList.SelectAll();
+
+    private void SelectInverse_Click(object sender, RoutedEventArgs e)
+    {
+        var current = IconList.SelectedItems.Cast<IconRow>().ToHashSet();
+        IconList.SelectAll();
+        foreach (var row in current)
+        {
+            IconList.SelectedItems.Remove(row);
+        }
+    }
+
+    private void SelectGroup_Click(object sender, RoutedEventArgs e)
+    {
+        string? groupId = CurrentGroupId();
+        IconList.SelectedItems.Clear();
+        foreach (var row in Rows)
+        {
+            bool include = groupId == null
+                ? CurrentFilterIncludes(row)
+                : AppServices.Groups.GroupOf(NameNormalizer.Normalize(row.Name)) == groupId;
+            if (include)
+            {
+                IconList.SelectedItems.Add(row);
+            }
+        }
+
+        UpdateStatus();
+    }
+
+    private bool CurrentFilterIncludes(IconRow row)
+    {
+        string? selected = GroupCombo.SelectedItem as string;
+        if (selected == null || selected == AllFilter)
+        {
+            return true;
+        }
+
+        if (selected == UngroupedFilter)
+        {
+            return row.GroupName.Length == 0;
+        }
+
+        return row.GroupName == selected;
+    }
+
+    private void IconList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStatus();
+
+    private void UpdateStatus()
+    {
+        StatusText.Text = $"共 {Rows.Count} 个图标 · 隐藏 {Rows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+    }
+
+    private async void Hide_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowStatus("请先选择要隐藏的图标", true);
+            return;
+        }
+
+        var answer = MessageBox.Show($"将隐藏选中的 {selected.Count} 个图标（修改文件隐藏属性，可在本页恢复）。\n\n隐藏前会自动保存位置，显示时还原。",
+            "确认隐藏", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        var result = AppServices.Visibility.Hide(selected.Select(r => r.FullPath).ToList());
+        AppServices.History.Append($"图标管理：隐藏 {result.Success} 个" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）" : ""));
+        ShowStatus($"已隐藏 {result.Success} 个图标" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
+        RefreshAll();
+    }
+
+    private void Show_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowStatus("请先选择要显示的图标", true);
+            return;
+        }
+
+        var result = AppServices.Visibility.Show(selected.Select(r => r.FullPath).ToList());
+        AppServices.History.Append($"图标管理：显示 {result.Success} 个" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count}（{string.Join("；", result.Failed.Take(3))}）" : ""));
+        ShowStatus($"已显示 {result.Success} 个图标（位置已还原）" + (result.Failed.Count > 0 ? $"，失败 {result.Failed.Count} 个" : "") + "。若布局编辑页已打开，请重新载入以同步显示。");
+        RefreshAll();
+    }
+
+    private async void CreateGroup_Click(object sender, RoutedEventArgs e)
+    {
+        string? name = PromptInput("新建分组", "分组名称，如：工作");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        try
+        {
+            AppServices.Groups.Create(name);
+            ShowStatus($"已创建分组“{name.Trim()}”");
+            RefreshGroupCombo();
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(ex.Message, true);
+        }
+    }
+
+    private async void RenameGroup_Click(object sender, RoutedEventArgs e)
+    {
+        string? groupId = CurrentGroupId();
+        if (groupId == null)
+        {
+            ShowStatus("请先在分组下拉框选择要重命名的分组", true);
+            return;
+        }
+
+        string? name = PromptInput("重命名分组", "新名称", AppServices.Groups.GroupName(groupId) ?? "");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        try
+        {
+            AppServices.Groups.Rename(groupId, name);
+            ShowStatus($"已重命名分组为“{name.Trim()}”");
+            RefreshGroupCombo();
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(ex.Message, true);
+        }
+    }
+
+    private void DeleteGroup_Click(object sender, RoutedEventArgs e)
+    {
+        string? groupId = CurrentGroupId();
+        if (groupId == null)
+        {
+            ShowStatus("请先在分组下拉框选择要删除的分组", true);
+            return;
+        }
+
+        var answer = MessageBox.Show($"确定删除分组“{AppServices.Groups.GroupName(groupId)}”吗？组内图标不会被删除，仅移出分组。",
+            "确认删除分组", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        AppServices.Groups.Delete(groupId);
+        ShowStatus("已删除分组");
+        RefreshGroupCombo();
+    }
+
+    private void AssignToGroup_Click(object sender, RoutedEventArgs e)
+    {
+        string? groupId = CurrentGroupId();
+        if (groupId == null)
+        {
+            ShowStatus("请先在分组下拉框选择目标分组（“全部/未分组”不是分组）", true);
+            return;
+        }
+
+        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowStatus("请先选择要分配的图标", true);
+            return;
+        }
+
+        foreach (var row in selected)
+        {
+            AppServices.Groups.Assign(NameNormalizer.Normalize(row.Name), groupId);
+        }
+
+        ShowStatus($"已把 {selected.Count} 个图标移入分组“{AppServices.Groups.GroupName(groupId)}”");
+        RefreshAll();
+    }
+
+    private void UnassignGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        if (selected.Count == 0)
+        {
+            ShowStatus("请先选择要移出分组的图标", true);
+            return;
+        }
+
+        foreach (var row in selected)
+        {
+            AppServices.Groups.Assign(NameNormalizer.Normalize(row.Name), null);
+        }
+
+        ShowStatus($"已把 {selected.Count} 个图标移出分组");
+        RefreshAll();
+    }
+
+    private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshAll();
+
+    private void GroupCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStatus();
+
+    /// <summary>简单输入对话框（WPF 无内置）。</summary>
+    private static string? PromptInput(string title, string prompt, string initial = "")
+    {
+        var window = new Window
+        {
+            Title = title,
+            Width = 360,
+            Height = 160,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            ResizeMode = ResizeMode.NoResize,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Children =
+                {
+                    new TextBlock { Text = prompt, Margin = new Thickness(0, 0, 0, 8) },
+                    new TextBox { Text = initial, Height = 26 }
+                }
+            }
+        };
+        string? result = null;
+        var box = (TextBox)((StackPanel)window.Content).Children[1];
+        var ok = new Button { Content = "确定", Width = 80, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        ok.Click += (_, _) => { result = box.Text; window.DialogResult = true; };
+        ((StackPanel)window.Content).Children.Add(ok);
+        window.ShowDialog();
+        return result;
+    }
+
+    private void ShowStatus(string text, bool isError = false)
+    {
+        StatusText.Text = text;
+        StatusText.Foreground = new SolidColorBrush(
+            isError ? Color.FromRgb(200, 60, 60) : Color.FromRgb(16, 124, 16));
     }
 }

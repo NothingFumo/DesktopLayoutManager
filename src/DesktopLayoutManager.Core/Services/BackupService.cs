@@ -92,7 +92,7 @@ public sealed class BackupService
         foreach (var file in Directory.EnumerateFiles(dir).Where(f => Path.GetFileName(f) != "SHA256SUMS.csv")
                      .OrderBy(Path.GetFileName))
         {
-            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
+            var hash = Compat.ConvertPolyfill.ToHexString(new Func<byte[], byte[]>(b => { using var sha = System.Security.Cryptography.SHA256.Create(); return sha.ComputeHash(b); })(File.ReadAllBytes(file))).ToLowerInvariant();
             lines.Add($"{Path.GetFileName(file)},SHA256,{hash}");
         }
 

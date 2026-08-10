@@ -61,7 +61,7 @@ public sealed class SnapshotStore
     public string Save(Snapshot snapshot)
     {
         var path = Path.Combine(DirectoryPath,
-            $"snapshot-{snapshot.CreatedAt:yyyyMMdd-HHmmss}-{snapshot.Id[..8]}.json");
+            $"snapshot-{snapshot.CreatedAt:yyyyMMdd-HHmmss}-{snapshot.Id.Substring(0, 8)}.json");
         var json = JsonSerializer.Serialize(snapshot with { SourceFile = path }, JsonOptions);
         File.WriteAllText(path, json);
         return path;

@@ -143,8 +143,8 @@ public static class ScreenProbe
     private static int MonitorIndex(string deviceName)
     {
         // 设备名形如 \\.\DISPLAY1；提取序号
-        var last = deviceName.AsSpan().LastIndexOfAny("123456789");
-        return last >= 0 && int.TryParse(deviceName.AsSpan(last, deviceName.Length - last), out var n) ? n - 1 : 0;
+        var last = deviceName.LastIndexOfAny("123456789".ToCharArray());
+        return last >= 0 && int.TryParse(deviceName.Substring(last), out var n) ? n - 1 : 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -52,7 +52,7 @@ public static class IconLayoutsParser
 
     public static IconLayoutsData Parse(byte[] data)
     {
-        ArgumentNullException.ThrowIfNull(data);
+        if (data is null) { throw new ArgumentNullException(nameof(data)); }
 
         var records = new List<IconLayoutRecord>();
         long iconCount = 0;
@@ -104,10 +104,10 @@ public static class IconLayoutsParser
             // 在尾部搜索 u32 列数 + u32 行数 + u32 网格索引 + u32 图标数的四元组
             for (var off = 0; off + 16 <= tail.Length; off += 2)
             {
-                var cols = BitConverter.ToInt32(tail.Slice(off, 4));
-                var rows = BitConverter.ToInt32(tail.Slice(off + 4, 4));
-                var gIdx = BitConverter.ToInt32(tail.Slice(off + 8, 4));
-                var count = BitConverter.ToInt32(tail.Slice(off + 12, 4));
+                var cols = Compat.BitConverterPolyfill.ToInt32(tail.Slice(off, 4));
+                var rows = Compat.BitConverterPolyfill.ToInt32(tail.Slice(off + 4, 4));
+                var gIdx = Compat.BitConverterPolyfill.ToInt32(tail.Slice(off + 8, 4));
+                var count = Compat.BitConverterPolyfill.ToInt32(tail.Slice(off + 12, 4));
                 if (cols is > 0 and <= 100 && rows is > 0 and <= 100 && gIdx is >= 0 and <= 9
                     && count > 0 && count <= 10000)
                 {
@@ -134,17 +134,17 @@ public static class IconLayoutsParser
                 }
             }
 
-            if (bestLen >= 1 && BitConverter.ToInt32(tail.Slice(best, 4)) <= iconCount + 1) coordStart = best;
+            if (bestLen >= 1 && Compat.BitConverterPolyfill.ToInt32(tail.Slice(best, 4)) <= iconCount + 1) coordStart = best;
 
             if (coordStart >= 0)
             {
                 var p = coordStart;
                 while (p + 10 <= tail.Length)
                 {
-                    var idx = BitConverter.ToInt32(tail.Slice(p, 4));
-                    var x = Bf16ToFloat(BitConverter.ToUInt16(tail.Slice(p + 4, 2)));
-                    var y = Bf16ToFloat(BitConverter.ToUInt16(tail.Slice(p + 6, 2)));
-                    var w = Bf16ToFloat(BitConverter.ToUInt16(tail.Slice(p + 8, 2)));
+                    var idx = Compat.BitConverterPolyfill.ToInt32(tail.Slice(p, 4));
+                    var x = Bf16ToFloat(Compat.BitConverterPolyfill.ToUInt16(tail.Slice(p + 4, 2)));
+                    var y = Bf16ToFloat(Compat.BitConverterPolyfill.ToUInt16(tail.Slice(p + 6, 2)));
+                    var w = Bf16ToFloat(Compat.BitConverterPolyfill.ToUInt16(tail.Slice(p + 8, 2)));
                     coords.Add(new IconCoordinate(idx, x, y, w));
                     p += 10;
                 }
@@ -172,7 +172,7 @@ public static class IconLayoutsParser
         var expected = -1;
         for (var p = start; p + 10 <= tail.Length; p += 10)
         {
-            var idx = BitConverter.ToInt32(tail.Slice(p, 4));
+            var idx = Compat.BitConverterPolyfill.ToInt32(tail.Slice(p, 4));
             if (idx != expected + 1 && expected >= 0) break;
 
             expected = idx;
@@ -211,13 +211,13 @@ public static class IconLayoutsParser
     /// <summary>bfloat16 → float。</summary>
     public static float Bf16ToFloat(ushort value)
     {
-        return BitConverter.Int32BitsToSingle(value << 16);
+        return Compat.BitConverterPolyfill.Int32BitsToSingle(value << 16);
     }
 
     /// <summary>float → bfloat16（就近舍入）。</summary>
     public static ushort FloatToBf16(float value)
     {
-        var bits = BitConverter.SingleToUInt32Bits(value);
+        var bits = Compat.BitConverterPolyfill.SingleToUInt32Bits(value);
         var rounding = 0x7FFF + ((bits >> 16) & 1);
         return (ushort)((bits + rounding) >> 16);
     }

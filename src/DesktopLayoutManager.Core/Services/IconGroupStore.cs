@@ -47,7 +47,7 @@ public sealed class IconGroupStore
         if (_groups.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException($"分组“{name}”已存在");
 
-        var group = new GroupInfo(Guid.NewGuid().ToString("N")[..8], name);
+        var group = new GroupInfo(Guid.NewGuid().ToString("N").Substring(0, 8), name);
         _groups.Add(group);
         Save();
         return group;
@@ -136,7 +136,8 @@ public sealed class IconGroupStore
 
         var temporary = _filePath + ".tmp";
         File.WriteAllText(temporary, json);
-        File.Move(temporary, _filePath, true);
+        if (File.Exists(_filePath)) { File.Delete(_filePath); }
+            File.Move(temporary, _filePath);
     }
 
     public sealed record GroupInfo(string Id, string Name);

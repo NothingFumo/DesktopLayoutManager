@@ -69,12 +69,12 @@ public static class IconLayoutsWriter
 
     private static void WriteU16(Stream s, ushort v)
     {
-        s.Write([(byte)v, (byte)(v >> 8)]);
+        s.Write(new byte[] { (byte)v, (byte)(v >> 8) }, 0, 2);
     }
 
     private static void WriteU32(Stream s, uint v)
     {
-        s.Write([(byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24)]);
+        s.Write(new byte[] { (byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24) }, 0, 4);
     }
 
     private static void WriteI32(Stream s, int v)

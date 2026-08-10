@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using DesktopLayoutManager.Core.Registry;
+using DesktopLayoutManager.Core.Compat;
 
 namespace DesktopLayoutManager.Core.Services;
 
@@ -77,7 +78,7 @@ public sealed class IconVisibilityService
         if (hide)
             // 隐藏前累积快照：多次隐藏合并，全部显示时一次写回
             foreach (var kv in _shellBag.ReadItemPositions())
-                _positionsSnapshot.TryAdd(kv.Key, kv.Value);
+                _positionsSnapshot.TryAddPolyfill(kv.Key, kv.Value);
 
         foreach (var path in existing)
             try

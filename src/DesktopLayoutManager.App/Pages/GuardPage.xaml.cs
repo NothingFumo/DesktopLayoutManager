@@ -49,7 +49,20 @@ public sealed partial class GuardPage : Page
             s.MinMatchRatio = double.Parse(RatioBox.Text);
             s.MaxCountDeviation = double.Parse(DeviationBox.Text);
             s.Save();
-            AppServices.History.Append("守护参数已保存（下次启动守护生效）", GuardEventLevel.Success);
+
+            // 运行中的守护用新参数重启（参数即时生效，避免"保存了但不生效"陷阱）
+            var guard = AppServices.Guard;
+            bool wasRunning = guard?.IsRunning == true;
+            if (wasRunning)
+            {
+                guard!.Stop();
+                AppServices.CreateGuard(); // 新参数重建（CreateGuard 读取 Settings）
+                AppServices.Guard?.Start();
+            }
+
+            AppServices.History.Append(wasRunning
+                ? "守护参数已保存并重启守护"
+                : "守护参数已保存（守护未运行，下次启动生效）", GuardEventLevel.Success);
         }
         catch (Exception ex)
         {

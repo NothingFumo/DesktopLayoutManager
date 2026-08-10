@@ -55,6 +55,46 @@ public partial class App : Application
         {
             guard.Start();
         }
+
+        // 首启引导
+        if (!AppServices.Settings.FirstRunDone && AppServices.SnapshotStore.List().Count == 0)
+        {
+            _ = ShowFirstRunWizardAsync();
+        }
+    }
+
+    /// <summary>重新运行首启引导（设置页入口）。</summary>
+    public void ShowFirstRunWizardPublic() => _ = ShowFirstRunWizardAsync();
+
+    /// <summary>三步引导：说明 → 采集首个快照 → 完成。</summary>
+    private static async Task ShowFirstRunWizardAsync()
+    {
+        var intro = MessageBox.Show(
+            "本工具守护您的桌面图标布局：Win+P 切换显示模式后，自动把图标恢复到原来的位置。\n\n点击「确定」采集当前布局作为第一个快照。",
+            "欢迎使用 DesktopLayoutManager",
+            MessageBoxButton.OKCancel, MessageBoxImage.Information);
+        if (intro != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            var snapshot = AppServices.Capture.Capture($"布局 {DateTime.Now:yyyy-MM-dd HH:mm}");
+            AppServices.SnapshotStore.Save(snapshot);
+            MessageBox.Show($"已采集 {snapshot.Layout.Icons.Count} 个图标。\n守护已启动：显示模式切换后自动恢复，托盘与主界面可随时操作。",
+                "完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (MessageBox.Show("以后不再显示此引导？", "首启引导",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                AppServices.Settings.FirstRunDone = true;
+                AppServices.Settings.Save();
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"采集失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -67,6 +107,27 @@ public partial class App : Application
     /// <summary>命令行命令模式：--capture / --restore（与 WinUI 版一致）。</summary>
     private static bool TryRunCli(string[] args)
     {
+        if (Array.IndexOf(args, "--clean-display-cache") >= 0)
+        {
+            try
+            {
+                var cleaner = new Core.Display.DisplayCacheCleaner
+                {
+                    ActivePatterns = Core.Display.DisplayCacheCleaner.DetectActivePatterns().ToArray()
+                };
+                var preview = cleaner.DryRun();
+                string backupDir = AppServices.Backup.CreateBackup();
+                var deleted = cleaner.Clean();
+                Console.WriteLine($"已删除 {deleted.Count}/{preview.Count} 个缓存条目。备份目录：{backupDir}");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"清理失败：{ex.Message}");
+            }
+
+            return true;
+        }
+
         int i = Array.IndexOf(args, "--capture");
         if (i >= 0 && i + 1 < args.Length)
         {

@@ -42,18 +42,12 @@ public partial class SettingsView : UserControl
 
     public static void ApplyTheme(string theme)
     {
-        var resources = Application.Current?.Resources;
-        if (resources == null)
+        // ModernWpf 官方主题 API
+        ModernWpf.ThemeManager.Current.ApplicationTheme = theme switch
         {
-            return;
-        }
-
-        // ModernWpf 主题切换
-        resources["RequestedTheme"] = theme switch
-        {
-            "Light" => 0,
-            "Dark" => 1,
-            _ => -1
+            "Light" => ModernWpf.ApplicationTheme.Light,
+            "Dark" => ModernWpf.ApplicationTheme.Dark,
+            _ => null // 跟随系统
         };
     }
 
@@ -70,7 +64,10 @@ public partial class SettingsView : UserControl
     {
         AppServices.Settings.FirstRunDone = false;
         AppServices.Settings.Save();
-        AppServices.History.Append("已重置首启引导标记");
-        MessageBox.Show("首启引导标记已重置。下次启动时将显示引导。", "已重置", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppServices.History.Append("已重置首启引导标记并重新打开引导");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.ShowFirstRunWizardPublic();
+        }
     }
 }

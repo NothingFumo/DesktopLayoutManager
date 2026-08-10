@@ -535,6 +535,18 @@ public partial class HexEditorView : UserControl
         }
     }
 
+    /// <summary>Ctrl+Z 撤销快捷键 + 方向键微调（与 WinUI 版一致）。</summary>
+    private void View_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            Undo_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private void Fit_Click(object sender, RoutedEventArgs e) => HexCanvas.FitToView();
+
     private void ShowStatus(string text, bool isError = false)
     {
         StatusText.Text = text;

@@ -12,23 +12,23 @@
 
         <Border Grid.Row="0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
             <StackPanel Spacing="10">
-                <TextBlock Text="守护参数（下次启动守护时生效）" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                <TextBlock Text="守护参数（保存后立即生效，运行中自动重启）" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                 <StackPanel Orientation="Horizontal" Spacing="10">
                 <StackPanel>
                     <TextBlock Text="稳定采样次数"/>
-                    <TextBox x:Name="SamplesBox" Width="80" Text="6"/>
+                    <NumberBox x:Name="SamplesBox" Width="100" Minimum="1" Maximum="30" SmallChange="1"/>
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="超时（秒）"/>
-                    <TextBox x:Name="TimeoutBox" Width="80" Text="30"/>
+                    <NumberBox x:Name="TimeoutBox" Width="100" Minimum="5" Maximum="300" SmallChange="5"/>
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="匹配质量下限"/>
-                    <TextBox x:Name="RatioBox" Width="80" Text="0.80"/>
+                    <NumberBox x:Name="RatioBox" Width="100" Minimum="0.5" Maximum="1.0" SmallChange="0.05"/>
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="数量偏差上限"/>
-                    <TextBox x:Name="DeviationBox" Width="80" Text="0.20"/>
+                    <NumberBox x:Name="DeviationBox" Width="100" Minimum="0.0" Maximum="1.0" SmallChange="0.05"/>
                 </StackPanel>
                 <Button Content="保存参数" VerticalAlignment="Bottom" Click="SaveParams_Click"/>
                 <Button Content="清空历史" VerticalAlignment="Bottom" Click="ClearHistory_Click"/>

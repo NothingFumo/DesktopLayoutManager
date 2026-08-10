@@ -10,10 +10,10 @@ public sealed partial class GuardPage : Page
     {
         InitializeComponent();
         var s = AppServices.Settings;
-        SamplesBox.Text = s.StabilitySamples.ToString();
-        TimeoutBox.Text = s.StabilityTimeoutSeconds.ToString();
-        RatioBox.Text = s.MinMatchRatio.ToString("0.00");
-        DeviationBox.Text = s.MaxCountDeviation.ToString("0.00");
+        SamplesBox.Value = s.StabilitySamples;
+        TimeoutBox.Value = s.StabilityTimeoutSeconds;
+        RatioBox.Value = s.MinMatchRatio;
+        DeviationBox.Value = s.MaxCountDeviation;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -44,10 +44,10 @@ public sealed partial class GuardPage : Page
         try
         {
             var s = AppServices.Settings;
-            s.StabilitySamples = int.Parse(SamplesBox.Text);
-            s.StabilityTimeoutSeconds = int.Parse(TimeoutBox.Text);
-            s.MinMatchRatio = double.Parse(RatioBox.Text);
-            s.MaxCountDeviation = double.Parse(DeviationBox.Text);
+            s.StabilitySamples = (int)SamplesBox.Value;
+            s.StabilityTimeoutSeconds = (int)TimeoutBox.Value;
+            s.MinMatchRatio = RatioBox.Value;
+            s.MaxCountDeviation = DeviationBox.Value;
             s.Save();
 
             // 运行中的守护用新参数重启（参数即时生效，避免"保存了但不生效"陷阱）

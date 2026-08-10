@@ -32,6 +32,9 @@ public sealed partial class HexEditorPage : Page
     // 桌面实时实况：名称(归一化) → (PIDL 身份, 像素位置, 网格位置)
     private readonly Dictionary<string, (string Pidl, int X, int Y, int Col, int Row)> _liveIcons = [];
 
+    // 隐藏图标（attrib +h）：文件属性是事实源；画布标记显示，应用布局时跳过
+    private readonly HashSet<string> _hiddenKeys = new(StringComparer.OrdinalIgnoreCase);
+
     public HexEditorPage()
     {
         InitializeComponent();
@@ -90,12 +93,18 @@ public sealed partial class HexEditorPage : Page
         return (0, 0);
     }
 
-    /// <summary>刷新桌面实况（PIDL 身份 + 名称→网格位置 + 几何）。</summary>
+    /// <summary>刷新桌面实况（PIDL 身份 + 名称→网格位置 + 几何 + 隐藏集合）。</summary>
     private void RefreshLiveCells()
     {
         _liveIcons.Clear();
         try
         {
+            _hiddenKeys.Clear();
+            foreach (var item in AppServices.Visibility.Scan().Where(i => i.IsHidden))
+            {
+                _hiddenKeys.Add(NameNormalizer.Normalize(item.Name));
+            }
+
             var live = new Core.Interop.ShellFolderView().ReadIcons();
             var geometry = Core.Services.LayoutGeometryCalculator.FromIcons(
                 live.Select(i => new Core.Interop.DesktopIcon(0, i.Name, i.X, i.Y)).ToList());
@@ -149,6 +158,7 @@ public sealed partial class HexEditorPage : Page
             var image = await _icons.GetIconAsync(r.Name);
             string key = NameNormalizer.Normalize(r.Name);
             bool missing = realGeometry != null && !_liveIcons.ContainsKey(key);
+            bool hidden = missing && _hiddenKeys.Contains(key); // 桌面无此图标且文件被 +h → 隐藏
             bool outOfSync = !missing && _liveIcons.TryGetValue(key, out var liveCell)
                              && (liveCell.Col != col || liveCell.Row != row);
             if (!missing && !outOfSync)
@@ -161,7 +171,8 @@ public sealed partial class HexEditorPage : Page
                 ? target
                 : (col, row);
             items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
-                IsMissing: missing, IsDirty: _dirtyIndices.Contains(r.Index), OutOfSync: outOfSync,
+                IsMissing: missing && !hidden, IsDirty: _dirtyIndices.Contains(r.Index),
+                OutOfSync: outOfSync, IsHidden: hidden,
                 DisplayName: NameNormalizer.Normalize(r.Name)));
         }
 
@@ -568,13 +579,21 @@ public sealed partial class HexEditorPage : Page
                 _liveIcons.Values.Select(i => new Core.Interop.DesktopIcon(0, "", i.X, i.Y)).ToList());
             var targets = new List<(string Pidl, int X, int Y)>();
             int missing = 0;
+            int hiddenSkipped = 0;
             foreach (var r in _editor.Data.Records)
             {
+                string key = NameNormalizer.Normalize(r.Name);
+                if (_hiddenKeys.Contains(key))
+                {
+                    hiddenSkipped++; // 隐藏图标不参与应用（IFolderView 中不存在）
+                    continue;
+                }
+
                 var (col, row) = _targets.TryGetValue(r.Index, out var target)
                     ? target
                     : CoordOf(r.Index);
                 var px = geometry.CellRect(col, row);
-                if (_liveIcons.TryGetValue(NameNormalizer.Normalize(r.Name), out var live))
+                if (_liveIcons.TryGetValue(key, out var live))
                 {
                     targets.Add((live.Pidl, (int)px.X, (int)px.Y));
                 }
@@ -586,8 +605,8 @@ public sealed partial class HexEditorPage : Page
 
             int applied = view.SetPositions(targets);
 
-            AppServices.History.Append($"布局编辑应用：{applied} 个图标到位，{missing} 个缺失");
-            ShowStatus($"已应用 {applied} 个图标到桌面（缺失 {missing}）");
+            AppServices.History.Append($"布局编辑应用：{applied} 个图标到位，{missing} 个缺失，{hiddenSkipped} 个隐藏跳过");
+            ShowStatus($"已应用 {applied} 个图标到桌面（缺失 {missing}，隐藏 {hiddenSkipped} 个跳过）");
             RefreshAll(); // 重读桌面，一致数刷新
         }
         catch (Exception ex)

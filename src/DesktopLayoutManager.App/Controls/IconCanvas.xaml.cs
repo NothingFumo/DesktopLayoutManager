@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using DesktopLayoutManager.Core.Services;
+using Microsoft.UI;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
@@ -22,7 +23,8 @@ public enum IconCanvasMode
 
 /// <summary>画布图标条目（DisplayName 用于显示，默认取 Name）。</summary>
 public sealed record IconCanvasItem(string Name, int Column, int Row, ImageSource? Icon,
-    bool IsMissing = false, bool IsDirty = false, bool OutOfSync = false, string? DisplayName = null);
+    bool IsMissing = false, bool IsDirty = false, bool OutOfSync = false, bool IsHidden = false,
+    string? DisplayName = null);
 
 /// <summary>
 /// 共享图标画布（桌面原样操作）：
@@ -206,10 +208,16 @@ public sealed partial class IconCanvas : UserControl
         };
         string tip = item.IsMissing
             ? $"{item.Name}（桌面已缺失）"
-            : item.OutOfSync
-                ? $"{item.Name}（二进制坐标与桌面不一致，拖到桌面位置对齐）"
-                : item.Name;
+            : item.IsHidden
+                ? $"{item.Name}（已隐藏：attrib +h；应用布局时跳过）"
+                : item.OutOfSync
+                    ? $"{item.Name}（二进制坐标与桌面不一致，拖到桌面位置对齐）"
+                    : item.Name;
         ToolTipService.SetToolTip(block, tip);
+        if (item.IsHidden)
+        {
+            block.Opacity = 0.55; // 隐藏图标：半透明 + 角标
+        }
 
         // 桌面样式：图标居中，名字底部（Grid 双行，图标行垂直居中）
         var panel = new Grid();
@@ -240,6 +248,21 @@ public sealed partial class IconCanvas : UserControl
         panel.Children.Add(label);
         block.Child = panel;
 
+        if (item.IsHidden)
+        {
+            var badge = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(220, 90, 90, 90)),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(4, 1, 4, 1),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 2, 2, 0),
+                Child = new TextBlock { Text = "隐", FontSize = 9, Foreground = new SolidColorBrush(Colors.White) }
+            };
+            panel.Children.Add(badge);
+        }
+
         block.PointerPressed += Block_PointerPressed;
         block.PointerMoved += Block_PointerMoved;
         block.PointerReleased += Block_PointerReleased;
@@ -253,6 +276,11 @@ public sealed partial class IconCanvas : UserControl
         if (selected)
         {
             return Color.FromArgb(64, 0, 120, 212);
+        }
+
+        if (item.IsHidden)
+        {
+            return Color.FromArgb(40, 128, 128, 128); // 隐藏：灰色
         }
 
         if (item.IsDirty)
@@ -275,6 +303,11 @@ public sealed partial class IconCanvas : UserControl
         if (selected)
         {
             return Color.FromArgb(255, 0, 120, 212);
+        }
+
+        if (item.IsHidden)
+        {
+            return Color.FromArgb(200, 150, 150, 150);
         }
 
         if (item.IsDirty)

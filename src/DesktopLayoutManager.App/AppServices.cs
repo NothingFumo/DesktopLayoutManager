@@ -32,6 +32,8 @@ public static class AppServices
         CacheReset = new CacheResetService(ShellBag, Backup);
         History = new GuardHistoryStore(AppData);
         Undo = new UndoSnapshotStore(SnapshotsDir);
+        Visibility = new IconVisibilityService(ShellBag);
+        Groups = new IconGroupStore(Path.Combine(AppData, "icon-groups.json"));
         Settings = SettingsStore.Load();
     }
 
@@ -45,6 +47,8 @@ public static class AppServices
     public static CacheResetService CacheReset { get; }
     public static GuardHistoryStore History { get; }
     public static UndoSnapshotStore Undo { get; }
+    public static IconVisibilityService Visibility { get; }
+    public static IconGroupStore Groups { get; }
     public static SettingsStore Settings { get; set; }
 
     public static LayoutGuard? Guard { get; private set; }

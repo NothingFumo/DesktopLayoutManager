@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
             "Dashboard" => typeof(DashboardPage),
             "Snapshots" => typeof(SnapshotsPage),
             "Guard" => typeof(GuardPage),
+            "Icons" => typeof(IconManagerPage),
             "HexEditor" => typeof(HexEditorPage),
             "Settings" => typeof(SettingsPage),
             _ => null

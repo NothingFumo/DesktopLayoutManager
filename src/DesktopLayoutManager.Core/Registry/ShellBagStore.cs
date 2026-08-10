@@ -46,6 +46,44 @@ public sealed class ShellBagStore
         key.SetValue("IconLayouts", data, RegistryValueKind.Binary);
     }
 
+    /// <summary>读取全部 <c>ItemPos_*</c>（图标名 → 位置字节）。用于隐藏前快照。</summary>
+    public Dictionary<string, byte[]> ReadItemPositions()
+    {
+        var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(DesktopBagKey);
+        if (key == null)
+        {
+            return result;
+        }
+
+        const string prefix = "ItemPos_";
+        foreach (var name in key.GetValueNames())
+        {
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                && key.GetValue(name) is byte[] bytes)
+            {
+                result[name[prefix.Length..]] = bytes;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>写回 <c>ItemPos_*</c>（图标名 → 位置字节）。用于显示后恢复原位置。</summary>
+    public void WriteItemPositions(IReadOnlyDictionary<string, byte[]> positions)
+    {
+        if (positions.Count == 0)
+        {
+            return;
+        }
+
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(DesktopBagKey, true);
+        foreach (var kv in positions)
+        {
+            key.SetValue("ItemPos_" + kv.Key, kv.Value, RegistryValueKind.Binary);
+        }
+    }
+
     /// <summary>删除整个桌面 Bag 键（需先停止 Explorer；删除前先备份/保留视图值）。</summary>
     public void DeleteDesktopBag()
     {

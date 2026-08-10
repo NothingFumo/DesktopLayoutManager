@@ -64,6 +64,9 @@ public sealed partial class IconCanvas : UserControl
     /// <summary>行内改名完成：原名 + 新名。</summary>
     public event Action<string, string>? RenameRequested;
 
+    /// <summary>是否允许双击行内改名（快照页无写回能力，设为 false 禁用入口）。</summary>
+    public bool AllowRename { get; set; } = true;
+
     public IconCanvas()
     {
         InitializeComponent();
@@ -473,6 +476,11 @@ public sealed partial class IconCanvas : UserControl
 
     private void Block_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
+        if (!AllowRename)
+        {
+            return;
+        }
+
         if (sender is not Border block || block.Tag is not string name)
         {
             return;

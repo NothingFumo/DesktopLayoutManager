@@ -4,6 +4,8 @@ using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
@@ -17,10 +19,10 @@ public sealed partial class SnapshotsPage : Page
 
     public SnapshotsPage()
     {
-    _icons = new IconImageService(DispatcherQueue);
+        _icons = new IconImageService(DispatcherQueue);
         InitializeComponent();
         PreviewCanvas.IconDropped += OnIconDropped;
-        PreviewCanvas.RenameRequested += OnRenameRequested;
+        PreviewCanvas.AllowRename = false; // 快照页无改名写回能力，禁用入口
         SizeChanged += (_, _) => PreviewCanvas.FitToView();
     }
 
@@ -98,11 +100,13 @@ public sealed partial class SnapshotsPage : Page
             {
                 AppServices.ListView.SetPosition(live.Index, (int)target.X, (int)target.Y);
                 AppServices.History.Append($"拖拽调整「{name}」→ 列 {col} 行 {row}");
+                ShowStatus($"已直接修改桌面：「{name}」→ 列 {col} 行 {row}。可点「撤销本次拖拽」回退到快照布局。");
             }
         }
         catch (Exception ex)
         {
             AppServices.History.Append($"拖拽失败：{ex.Message}", GuardEventLevel.Error);
+            ShowStatus($"拖拽失败：{ex.Message}", isError: true);
         }
 
         if (_current != null)
@@ -113,13 +117,7 @@ public sealed partial class SnapshotsPage : Page
 
     private void OnRenameRequested(string oldName, string newName)
     {
-        if (_current == null)
-        {
-            return;
-        }
-
-        // 快照页改名：仅提示（改名应走字节编辑页写回）
-        AppServices.History.Append($"预览中「{oldName}」→「{newName}」（改名需在字节编辑页写回）");
+        // 快照页无改名写回能力：改名应走布局编辑页（画布双击已在此页禁用）
     }
 
     // ---------- 操作 ----------
@@ -243,14 +241,35 @@ public sealed partial class SnapshotsPage : Page
         }
     }
 
-    private void Delete_Click(object sender, RoutedEventArgs e)
+    private async void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (SnapshotsList.SelectedItem is not SnapshotRow row)
         {
             return;
         }
 
+        var dialog = new ContentDialog
+        {
+            Title = "确认删除快照",
+            Content = $"确定删除快照「{row.Name}」吗？删除后不可恢复。",
+            PrimaryButtonText = "删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
         AppServices.SnapshotStore.Delete(row.Id);
         RefreshList();
+    }
+
+    private void ShowStatus(string text, bool isError = false)
+    {
+        StatusText.Text = text;
+        StatusText.Foreground = new SolidColorBrush(
+            isError ? Color.FromArgb(255, 200, 60, 60) : Color.FromArgb(255, 16, 124, 16));
     }
 }

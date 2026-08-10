@@ -190,11 +190,26 @@ public sealed class IconImageService
         return image;
     }
 
+    /// <summary>显示名（ListView/快照）→ CLSID 路径：快照存的是桌面显示名（"此电脑"），
+    /// 而图标提取需要 CLSID 路径（"::{20D04FE0-…}"）。</summary>
+    private static readonly Dictionary<string, string> DisplayNameToClsid = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["此电脑"] = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+        ["回收站"] = "::{645FF040-5081-101B-9F08-00AA002F954E}",
+        ["控制面板"] = "::{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"
+    };
+
     /// <summary>提取图标并转 PNG 字节（后台线程安全；像素级保留 32bpp alpha）。</summary>
     private static byte[]? ExtractPng(string name)
     {
         try
         {
+            // 显示名 → CLSID（快照页/图标管理页传显示名；布局编辑页传二进制 CLSID 名）
+            if (DisplayNameToClsid.TryGetValue(name, out var clsidPath))
+            {
+                return SystemItemPng(clsidPath);
+            }
+
             // 统一走 IShellItemImageFactory（对 CLSID/.lnk/.url/文件全类型可靠，
             // 正确处理 32bpp alpha 与 256px PNG 压缩帧）：
             if (name.StartsWith("::{", StringComparison.Ordinal))

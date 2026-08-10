@@ -211,7 +211,7 @@ public sealed partial class IconCanvas : UserControl
             : item.IsHidden
                 ? $"{item.Name}（已隐藏：attrib +h；应用布局时跳过）"
                 : item.OutOfSync
-                    ? $"{item.Name}（二进制坐标与桌面不一致，拖到桌面位置对齐）"
+                    ? $"{item.Name}（已编辑，尚未应用到桌面；位置与桌面不同）"
                     : item.Name;
         ToolTipService.SetToolTip(block, tip);
         if (item.IsHidden)

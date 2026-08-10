@@ -159,17 +159,21 @@ public sealed partial class HexEditorPage : Page
             string key = NameNormalizer.Normalize(r.Name);
             bool missing = realGeometry != null && !_liveIcons.ContainsKey(key);
             bool hidden = missing && _hiddenKeys.Contains(key); // 桌面无此图标且文件被 +h → 隐藏
-            bool outOfSync = !missing && _liveIcons.TryGetValue(key, out var liveCell)
-                             && (liveCell.Col != col || liveCell.Row != row);
-            if (!missing && !outOfSync)
-            {
-                syncCount++;
-            }
 
             // 位置 = 编辑目标（初始 = 桌面实况，拖拽后 = 新目标）→ 0 编辑即桌面现状
             var (placeCol, placeRow) = _targets.TryGetValue(r.Index, out var target)
                 ? target
                 : (col, row);
+
+            // OutOfSync = 编辑目标与桌面实况不一致（初始目标=桌面 → 载入时即使二进制过期也不误报；
+            // 拖拽/编辑后目标偏离桌面 → 紫色提示"已编辑未应用"）
+            bool outOfSync = !missing && _liveIcons.TryGetValue(key, out var liveCell)
+                             && (placeCol != liveCell.Col || placeRow != liveCell.Row);
+            if (!missing && !outOfSync)
+            {
+                syncCount++;
+            }
+
             items.Add(new IconCanvasItem(r.Name, placeCol, placeRow, image,
                 IsMissing: missing && !hidden, IsDirty: _dirtyIndices.Contains(r.Index),
                 OutOfSync: outOfSync, IsHidden: hidden,

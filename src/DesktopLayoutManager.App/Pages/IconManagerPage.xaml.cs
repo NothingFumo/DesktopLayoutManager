@@ -12,44 +12,44 @@ using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
+/// <summary>图标管理列表行。</summary>
+public sealed class IconManagerRow : INotifyPropertyChanged
+{
+    public string Name { get; init; } = "";
+    public string FullPath { get; init; } = "";
+    public bool IsHidden { get; init; }
+    public string GroupName { get; init; } = "";
+
+    private ImageSource? _icon;
+    public ImageSource? Icon
+    {
+        get => _icon;
+        set
+        {
+            _icon = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+        }
+    }
+
+    public string StateText => IsHidden ? "已隐藏" : "";
+    public Brush StateColor => IsHidden
+        ? new SolidColorBrush(Color.FromArgb(255, 150, 150, 150))
+        : new SolidColorBrush(Color.FromArgb(255, 16, 124, 16));
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
 /// <summary>
 /// 图标管理页：扫描桌面（含隐藏属性）→ 列表；批量 attrib ±h 隐藏/显示（ItemPos 位置保护 + 刷新）；
 /// 分组 CRUD 与按组批量选择（分组仅供批量显隐的快捷选择）。
 /// </summary>
 public sealed partial class IconManagerPage : Page
 {
-    /// <summary>列表行。</summary>
-    public sealed class IconRow : INotifyPropertyChanged
-    {
-        public string Name { get; init; } = "";
-        public string FullPath { get; init; } = "";
-        public bool IsHidden { get; init; }
-        public string GroupName { get; init; } = "";
-
-        private ImageSource? _icon;
-        public ImageSource? Icon
-        {
-            get => _icon;
-            set
-            {
-                _icon = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
-            }
-        }
-
-        public string StateText => IsHidden ? "已隐藏" : "";
-        public Brush StateColor => IsHidden
-            ? new SolidColorBrush(Color.FromArgb(255, 150, 150, 150))
-            : new SolidColorBrush(Color.FromArgb(255, 16, 124, 16));
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-    }
-
     private const string AllFilter = "__all__";
     private const string UngroupedFilter = "__ungrouped__";
 
     private readonly IconImageService _icons;
-    private readonly ObservableCollection<IconRow> Rows = [];
+    private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     public IconManagerPage()
     {
@@ -74,7 +74,7 @@ public sealed partial class IconManagerPage : Page
             }
 
             string groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
-            Rows.Add(new IconRow
+            Rows.Add(new IconManagerRow
             {
                 Name = item.Name,
                 FullPath = item.FullPath,
@@ -133,7 +133,7 @@ public sealed partial class IconManagerPage : Page
         return AppServices.Groups.Groups.FirstOrDefault(g => g.Name == selected)?.Id;
     }
 
-    private bool CurrentFilterIncludes(IconRow row)
+    private bool CurrentFilterIncludes(IconManagerRow row)
     {
         string? selected = GroupCombo.SelectedItem as string;
         if (selected == null || selected == AllFilter)
@@ -158,7 +158,7 @@ public sealed partial class IconManagerPage : Page
 
     private void SelectInverse_Click(object sender, RoutedEventArgs e)
     {
-        var current = IconList.SelectedItems.Cast<IconRow>().ToHashSet();
+        var current = IconList.SelectedItems.Cast<IconManagerRow>().ToHashSet();
         IconList.SelectAll();
         foreach (var row in current)
         {
@@ -199,7 +199,7 @@ public sealed partial class IconManagerPage : Page
 
     private async void Hide_Click(object sender, RoutedEventArgs e)
     {
-        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        var selected = IconList.SelectedItems.Cast<IconManagerRow>().ToList();
         if (selected.Count == 0)
         {
             ShowStatus("请先选择要隐藏的图标");
@@ -228,7 +228,7 @@ public sealed partial class IconManagerPage : Page
 
     private async void Show_Click(object sender, RoutedEventArgs e)
     {
-        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        var selected = IconList.SelectedItems.Cast<IconManagerRow>().ToList();
         if (selected.Count == 0)
         {
             ShowStatus("请先选择要显示的图标");
@@ -345,7 +345,7 @@ public sealed partial class IconManagerPage : Page
             return;
         }
 
-        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        var selected = IconList.SelectedItems.Cast<IconManagerRow>().ToList();
         if (selected.Count == 0)
         {
             ShowStatus("请先选择要分配的图标");
@@ -363,7 +363,7 @@ public sealed partial class IconManagerPage : Page
 
     private void UnassignGroup_Click(object sender, RoutedEventArgs e)
     {
-        var selected = IconList.SelectedItems.Cast<IconRow>().ToList();
+        var selected = IconList.SelectedItems.Cast<IconManagerRow>().ToList();
         if (selected.Count == 0)
         {
             ShowStatus("请先选择要移出分组的图标");

@@ -195,21 +195,41 @@ public sealed class IconImageService
     {
         try
         {
-            // 系统项（CLSID 路径）：IShellItemImageFactory 官方接口，与桌面同源
+            // 统一走 IShellItemImageFactory（对 CLSID/.lnk/.url/文件全类型可靠，
+            // 正确处理 32bpp alpha 与 256px PNG 压缩帧）：
             if (name.StartsWith("::{", StringComparison.Ordinal))
             {
                 return SystemItemPng(name);
             }
 
-            // 文件/快捷方式：48px 直取（EXTRALARGE），.lnk 解析目标图标、.url 解析 IconFile
+            string[] candidates = CandidatePaths(name);
+            foreach (var candidate in candidates)
+            {
+                if (!System.IO.File.Exists(candidate))
+                {
+                    continue;
+                }
+
+                // .url：帧解析优先——IShellItemImageFactory 在 MTA 线程对 .url 返回白色图标
+                // （.lnk/普通文件在 MTA 正常，见探针 STA/MTA 对照）
+                if (candidate.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[]? urlPng = UrlIconPng(candidate);
+                    if (urlPng != null)
+                    {
+                        return urlPng;
+                    }
+                }
+
+                byte[]? png = SystemItemPng(candidate);
+                if (png != null)
+                {
+                    return png;
+                }
+            }
+
+            // 回退 1：SHGetFileInfo(EXTRALARGE) HICON → DrawIconEx
             var fi = new Shfileinfo();
-            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            string common = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
-            string[] candidates =
-            [
-                Path.Combine(desktop, name), Path.Combine(desktop, name + ".lnk"), Path.Combine(desktop, name + ".url"),
-                Path.Combine(common, name), Path.Combine(common, name + ".lnk"), Path.Combine(common, name + ".url")
-            ];
             foreach (var candidate in candidates)
             {
                 if (SHGetFileInfo(candidate, 0, ref fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiIconExtraLarge) != IntPtr.Zero
@@ -251,6 +271,17 @@ public sealed class IconImageService
         }
     }
 
+    private static string[] CandidatePaths(string name)
+    {
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string common = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+        return
+        [
+            Path.Combine(desktop, name), Path.Combine(desktop, name + ".lnk"), Path.Combine(desktop, name + ".url"),
+            Path.Combine(common, name), Path.Combine(common, name + ".lnk"), Path.Combine(common, name + ".url")
+        ];
+    }
+
     /// <summary>系统项（CLSID）：IShellItemImageFactory.GetImage → HBITMAP → GetDIBits 像素 → PNG。</summary>
     private static byte[]? SystemItemPng(string clsidPath)
     {
@@ -284,6 +315,133 @@ public sealed class IconImageService
         {
             Marshal.Release(factory);
         }
+    }
+
+    /// <summary>.url 快捷方式：解析 IconFile 字段 → 直接读 .ico 帧 → PNG。
+    /// 绕开 SHGetFileInfo HICON 链路：Steam 等图标的 256px PNG 压缩帧在 MTA 线程
+    /// 经 DrawIconEx 绘制会得到白色图标；.ico 帧解析（32bpp 优先 + 8bpp 索引 + AND 掩码）稳定。</summary>
+    private static byte[]? UrlIconPng(string urlPath)
+    {
+        string? iconFile = null;
+        foreach (var line in System.IO.File.ReadAllLines(urlPath))
+        {
+            if (line.StartsWith("IconFile=", StringComparison.OrdinalIgnoreCase))
+            {
+                iconFile = line["IconFile=".Length..].Trim();
+                break;
+            }
+        }
+
+        if (string.IsNullOrEmpty(iconFile) || !System.IO.File.Exists(iconFile))
+        {
+            return null;
+        }
+
+        try
+        {
+            return IcoFramePng(System.IO.File.ReadAllBytes(iconFile));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>.ico 文件帧解析：选 32bpp 优先、其次 8bpp 的最接近 48px 的 BMP 帧，提取像素 → PNG。
+    /// 跳过 256px PNG 压缩帧（w=0/h=0）。</summary>
+    private static byte[]? IcoFramePng(byte[] bytes)
+    {
+        if (bytes.Length < 6)
+        {
+            return null;
+        }
+
+        int count = BitConverter.ToUInt16(bytes, 4);
+        var candidates = new List<(int Score, int Bpp, int Index)>();
+        for (int i = 0; i < count; i++)
+        {
+            int off = 6 + i * 16;
+            int w = bytes[off], h = bytes[off + 1];
+            if (w == 0 || h == 0)
+            {
+                continue; // 256px PNG 压缩帧
+            }
+
+            int dataOff = BitConverter.ToInt32(bytes, off + 12);
+            if (dataOff + 4 > bytes.Length || bytes[dataOff] != 0x28)
+            {
+                continue; // 非 BITMAPINFOHEADER 帧
+            }
+
+            int frameBpp = BitConverter.ToUInt16(bytes, dataOff + 14);
+            candidates.Add((Math.Abs(w - IconSize), frameBpp, i));
+        }
+
+        var best = candidates
+            .OrderBy(c => c.Bpp == 32 ? 0 : c.Bpp == 8 ? 1 : 2)
+            .ThenBy(c => c.Score)
+            .FirstOrDefault();
+        if (best.Index == 0 && candidates.Count == 0)
+        {
+            return null;
+        }
+
+        int boff = 6 + best.Index * 16;
+        int dataOffset = BitConverter.ToInt32(bytes, boff + 12);
+        int headerSize = BitConverter.ToInt32(bytes, dataOffset);
+        if (headerSize < 40)
+        {
+            return null;
+        }
+
+        int width = BitConverter.ToInt32(bytes, dataOffset + 4);
+        int height = BitConverter.ToInt32(bytes, dataOffset + 8) / 2; // 图标位图高度含 AND 掩码
+        int bpp = BitConverter.ToUInt16(bytes, dataOffset + 14);
+        int pixelStart = dataOffset + headerSize;
+        int stride = ((width * bpp + 31) / 32) * 4;
+
+        using var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        var rect = new Rectangle(0, 0, width, height);
+        var data = bmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        if (bpp == 32)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                int srcRow = pixelStart + (height - 1 - y) * stride; // bottom-up
+                Marshal.Copy(bytes, srcRow, data.Scan0 + y * data.Stride, Math.Min(stride, data.Stride));
+            }
+        }
+        else if (bpp == 8)
+        {
+            int paletteStart = pixelStart;
+            int pixelStart8 = paletteStart + 256 * 4;
+            int maskStride = ((width + 31) / 32) * 4;
+            int maskStart = pixelStart8 + stride * height;
+            for (int y = 0; y < height; y++)
+            {
+                int row = height - 1 - y;
+                for (int x = 0; x < width; x++)
+                {
+                    byte idx = bytes[pixelStart8 + row * stride + x];
+                    int pal = paletteStart + idx * 4;
+                    byte bb = bytes[pal], gg = bytes[pal + 1], rr = bytes[pal + 2];
+                    int maskByte = maskStart + y * maskStride + x / 8;
+                    bool transparent = (bytes[maskByte] & (0x80 >> (x % 8))) != 0;
+                    int argb = (transparent ? 0 : 255) << 24 | rr << 16 | gg << 8 | bb;
+                    Marshal.WriteInt32(data.Scan0 + y * data.Stride + x * 4, argb);
+                }
+            }
+        }
+        else
+        {
+            bmp.UnlockBits(data);
+            return null;
+        }
+
+        bmp.UnlockBits(data);
+        using var ms = new MemoryStream();
+        bmp.Save(ms, ImageFormat.Png);
+        return ms.ToArray();
     }
 
     /// <summary>HICON → DrawIconEx 画到 32bpp DIB section → PNG（alpha 正确）。</summary>

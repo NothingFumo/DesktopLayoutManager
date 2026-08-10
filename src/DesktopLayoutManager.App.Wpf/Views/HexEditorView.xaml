@@ -1,0 +1,8 @@
+<UserControl x:Class="DesktopLayoutManager.App.Wpf.Views.HexEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <TextBlock Text="布局编辑" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+        <TextBlock Text="布局编辑页移植中：载入 IconLayouts、画布编辑、应用到桌面。" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="#FF6A6A6A" HorizontalAlignment="Center"/>
+    </StackPanel>
+</UserControl>

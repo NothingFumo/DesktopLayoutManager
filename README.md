@@ -1,5 +1,9 @@
 # DesktopLayoutManager — 桌面图标布局守护
 
+<p align="center">
+  <img src="assets/app-icon.png" width="320" alt="DesktopLayoutManager 图标"/>
+</p>
+
 ## 开发背景
 
 我遇到了一个很恼人的问题：**Win+P 投影模式切换后桌面图标布局乱掉**——扩展、复制、仅电脑屏幕、仅第二屏幕之间，图标排列各不相同，反复手动整理。
@@ -59,7 +63,8 @@ DesktopLayoutManager.App.exe --restore 切换前备份.json
 - `CONTEXT.md` — 领域术语表
 - `docs/iconlayouts-format.md` — `IconLayouts` 二进制格式
 - `docs/adr/` — 架构决策记录（显隐事实源、CLI 跳过单实例）
-- `samples/` — 样本（布局二进制、hexdump、live 位置等）
+- `assets/` — 应用图标与展示图
+- `samples/`（本地保留，不入库）— 样本数据
 - `tools/` — 开发/验证脚本
 
 ## 测试

@@ -81,6 +81,17 @@ public partial class App : Application
         RootElement = _window.Content as FrameworkElement;
         _windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
 
+        // 窗口图标（标题栏/任务栏）：优先 Assets/app.ico，回退自身 exe
+        try
+        {
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+            _window.AppWindow.SetIcon(File.Exists(iconPath) ? iconPath : Environment.ProcessPath);
+        }
+        catch
+        {
+            // 图标设置失败不影响功能
+        }
+
         // 托盘 + 守护
         _tray = new NativeTrayIcon();
         _tray.MenuClicked += OnTrayMenuClicked;

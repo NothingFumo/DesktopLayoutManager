@@ -108,6 +108,9 @@ public sealed class NativeTrayIcon : IDisposable
     [DllImport("user32.dll")]
     private static extern IntPtr LoadIconW(IntPtr hInstance, IntPtr lpIconName);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadImageW(IntPtr hInstance, string lpImageName, uint type, int cx, int cy, uint flags);
+
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
@@ -163,7 +166,17 @@ public sealed class NativeTrayIcon : IDisposable
         RegisterClassW(ref wc);
         _hWnd = CreateWindowExW(0, ClassName, ClassName, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
 
-        _hIcon = LoadIconW(IntPtr.Zero, new IntPtr(32512)); // IDI_APPLICATION
+        // 托盘图标：优先 Assets/app.ico（32px 帧），回退系统默认应用图标
+        const uint ImageIcon = 0x2;
+        const uint LrLoadFromFile = 0x0010;
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        _hIcon = File.Exists(iconPath)
+            ? LoadImageW(IntPtr.Zero, iconPath, ImageIcon, 32, 32, LrLoadFromFile)
+            : LoadIconW(IntPtr.Zero, new IntPtr(32512)); // IDI_APPLICATION
+        if (_hIcon == IntPtr.Zero)
+        {
+            _hIcon = LoadIconW(IntPtr.Zero, new IntPtr(32512));
+        }
         _nid = new NotifyIconData
         {
             cbSize = (uint)Marshal.SizeOf<NotifyIconData>(),

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using DesktopLayoutManager.Core.Canvas;
 using DesktopLayoutManager.Core.Services;
 
 namespace DesktopLayoutManager.App.Wpf.Controls;
@@ -22,18 +23,9 @@ public sealed record IconCanvasItem(string Name, int Column, int Row, ImageSourc
 /// <summary>共享图标画布（WPF 版）：块渲染 + 拖拽移动/交换 + 缩放 + 双击改名。</summary>
 public partial class IconCanvas : UserControl
 {
-    private const double NormalCellWidth = 96;
-    private const double NormalCellHeight = 112;
-    private const double CompactCellWidth = 64;
-    private const double CompactCellHeight = 76;
-    private const double MinZoom = 0.4;
-    private const double MaxZoom = 3.0;
-
     private IReadOnlyList<IconCanvasItem>? _items;
     private Border? _dragBlock;
-    private string? _dragName;
-    private Point _dragStart;
-    private bool _dragging;
+    private readonly DragController _drag = new();
     private double _zoomFactor = 1.0;
     private IconCanvasMode _mode = IconCanvasMode.Normal;
 
@@ -80,14 +72,14 @@ public partial class IconCanvas : UserControl
         get => _zoomFactor;
         set
         {
-            _zoomFactor = Math.Min(Math.Max(value, MinZoom), MaxZoom);
+            _zoomFactor = CanvasGeometry.ClampZoom(value);
             ApplyZoom();
         }
     }
 
-    private double CellWidth => _mode == IconCanvasMode.Compact ? CompactCellWidth : NormalCellWidth;
-    private double CellHeight => _mode == IconCanvasMode.Compact ? CompactCellHeight : NormalCellHeight;
-    private double IconSize => UseRealGeometry ? 40 : (_mode == IconCanvasMode.Compact ? 32 : 40);
+    /// <summary>几何/尺寸规则唯一定义处（Core）。</summary>
+    private CanvasGeometry Geometry => new(RealGeometry,
+        _mode == IconCanvasMode.Compact ? CanvasDensity.Compact : CanvasDensity.Normal);
 
     private bool UseRealGeometry => RealGeometry != null;
 
@@ -102,22 +94,11 @@ public partial class IconCanvas : UserControl
     private double _contentWidth;
     private double _contentHeight;
 
-    private (double X, double Y) BlockPosition(int col, int row)
-    {
-        if (RealGeometry is { } g)
-        {
-            var r = g.CellRect(col, row);
-            return (8 + r.X, 8 + r.Y);
-        }
+    private (double X, double Y) BlockPosition(int col, int row) => Geometry.BlockPosition(col, row);
 
-        return (8 + col * CellWidth + 4, 8 + row * CellHeight + 4);
-    }
+    private (double W, double H) BlockSize => Geometry.BlockSize;
 
-    private (double W, double H) BlockSize => RealGeometry != null
-        ? (Math.Max(RealGeometry.CellWidth - 8, 24), Math.Max(RealGeometry.CellHeight - 8, 24))
-        : (CellWidth - 8, CellHeight - 8);
-
-    private double BlockFontSize => UseRealGeometry ? 11 : (_mode == IconCanvasMode.Compact ? 9 : 11);
+    private double BlockFontSize => Geometry.FontSize;
 
     /// <summary>重新渲染。</summary>
     public void Rebuild(IReadOnlyList<IconCanvasItem> items)
@@ -126,12 +107,7 @@ public partial class IconCanvas : UserControl
         Root.Children.Clear();
         _dragBlock = null;
 
-        _contentWidth = UseRealGeometry
-            ? 8 + GridColumns * Math.Max(RealGeometry!.CellWidth, 1) + 16
-            : GridColumns * CellWidth + 16;
-        _contentHeight = UseRealGeometry
-            ? 8 + GridRows * Math.Max(RealGeometry!.CellHeight, 1) + 16
-            : GridRows * CellHeight + 16;
+        (_contentWidth, _contentHeight) = Geometry.ContentSize(GridColumns, GridRows);
         Root.Width = Math.Max(_contentWidth, 400);
         Root.Height = Math.Max(_contentHeight, 300);
 
@@ -146,7 +122,7 @@ public partial class IconCanvas : UserControl
                 {
                     Width = bw,
                     Height = bh,
-                    Stroke = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
+                    Stroke = new SolidColorBrush(ToColor(BlockPalette.GridCellStroke)),
                     StrokeThickness = 1,
                     RadiusX = 6,
                     RadiusY = 6
@@ -201,8 +177,8 @@ public partial class IconCanvas : UserControl
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var image = new System.Windows.Controls.Image
         {
-            Width = IconSize,
-            Height = IconSize,
+            Width = Geometry.IconSize,
+            Height = Geometry.IconSize,
             Source = item.Icon,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
@@ -247,56 +223,14 @@ public partial class IconCanvas : UserControl
 
     private static Color BackgroundColor(IconCanvasItem item, bool selected)
     {
-        if (selected)
-        {
-            return Color.FromArgb(64, 0, 120, 212);
-        }
-
-        if (item.IsHidden)
-        {
-            return Color.FromArgb(40, 128, 128, 128);
-        }
-
-        if (item.IsDirty)
-        {
-            return Color.FromArgb(48, 200, 130, 0);
-        }
-
-        if (item.IsMissing)
-        {
-            return Color.FromArgb(40, 200, 60, 60);
-        }
-
-        return item.OutOfSync
-            ? Color.FromArgb(44, 140, 90, 210)
-            : Color.FromArgb(24, 0, 120, 212);
+        return ToColor(BlockPalette.Background(selected, item.IsHidden, item.IsDirty, item.IsMissing, item.OutOfSync));
     }
+
+    private static Color ToColor(Argb c) => Color.FromArgb(c.A, c.R, c.G, c.B);
 
     private static Color BorderColor(IconCanvasItem item, bool selected)
     {
-        if (selected)
-        {
-            return Color.FromArgb(255, 0, 120, 212);
-        }
-
-        if (item.IsHidden)
-        {
-            return Color.FromArgb(200, 150, 150, 150);
-        }
-
-        if (item.IsDirty)
-        {
-            return Color.FromArgb(220, 200, 130, 0);
-        }
-
-        if (item.IsMissing)
-        {
-            return Color.FromArgb(200, 200, 60, 60);
-        }
-
-        return item.OutOfSync
-            ? Color.FromArgb(220, 140, 90, 210)
-            : Color.FromArgb(140, 0, 120, 212);
+        return ToColor(BlockPalette.Border(selected, item.IsHidden, item.IsDirty, item.IsMissing, item.OutOfSync));
     }
 
     // ---------- 拖拽 ----------
@@ -308,28 +242,25 @@ public partial class IconCanvas : UserControl
             return;
         }
 
-        _dragName = name;
-        _dragStart = e.GetPosition(Root);
-        _dragging = false;
+        var pos = e.GetPosition(Root);
+        _drag.Begin(name, pos.X, pos.Y);
         block.CaptureMouse();
         e.Handled = true;
     }
 
     private void Block_MouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragName == null || sender is not Border block)
+        if (_drag.Phase == DragPhase.Idle || sender is not Border block)
         {
             return;
         }
 
         var pos = e.GetPosition(Root);
-        var delta = pos - _dragStart;
-        if (!_dragging && Math.Abs(delta.X) < 4 && Math.Abs(delta.Y) < 4)
+        if (_drag.Phase == DragPhase.Pending && !_drag.Move(pos.X, pos.Y))
         {
             return;
         }
 
-        _dragging = true;
         Canvas.SetLeft(block, pos.X - block.ActualWidth / 2);
         Canvas.SetTop(block, pos.Y - block.ActualHeight / 2);
         block.Opacity = 0.7; // 幽灵跟随
@@ -339,78 +270,39 @@ public partial class IconCanvas : UserControl
 
     private void Block_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragName == null || sender is not Border block)
+        if (_drag.Phase == DragPhase.Idle || sender is not Border block)
         {
             return;
         }
 
-        string name = _dragName;
-        _dragName = null;
+        var pos = e.GetPosition(Root);
+        var alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        var outcome = _drag.End(pos.X, pos.Y, alt, Geometry, GridColumns, GridRows);
+        var wasClick = _drag.WasClick;
+
         block.ReleaseMouseCapture();
         block.Opacity = 1.0;
 
-        if (!_dragging)
+        if (outcome is { Column: { } col, Row: { } row })
         {
-            // 点击 = 选中
-            SelectedName = name;
-            if (_items != null)
-            {
-                Rebuild(_items);
-            }
-
-            SelectionChanged?.Invoke(name);
-            e.Handled = true;
-            return;
+            if (outcome.IsSwap) IconSwapRequested?.Invoke(outcome.Name, col, row);
+            else IconDropped?.Invoke(outcome.Name, col, row);
         }
-
-        _dragging = false;
-        var pos = e.GetPosition(Root);
-        var cell = HitTestCell(pos.X, pos.Y);
-        if (cell == null)
+        else if (wasClick && outcome?.Name is { } clicked)
         {
-            if (_items != null)
-            {
-                Rebuild(_items);
-            }
-
-            return;
+            SelectedName = clicked; // 点击 = 选中
+            if (_items != null) Rebuild(_items);
+            SelectionChanged?.Invoke(clicked);
         }
-
-        bool swap = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
-        if (swap)
+        else if (_items != null)
         {
-            IconSwapRequested?.Invoke(name, cell.Value.Col, cell.Value.Row);
-        }
-        else
-        {
-            IconDropped?.Invoke(name, cell.Value.Col, cell.Value.Row);
-        }
-
-        if (_items != null)
-        {
-            Rebuild(_items);
+            Rebuild(_items); // 落在网格外：回原位
         }
 
         e.Handled = true;
     }
 
-    private (int Col, int Row)? HitTestCell(double x, double y)
-    {
-        if (RealGeometry is { } g)
-        {
-            var r = g.CellAt(x - 8, y - 8, GridColumns, GridRows);
-            return r != null ? (r.Value.Col, r.Value.Row) : null;
-        }
-
-        int col = (int)Math.Floor((x - 8) / CellWidth);
-        int row = (int)Math.Floor((y - 8) / CellHeight);
-        if (col < 0 || row < 0 || col >= GridColumns || row >= GridRows)
-        {
-            return null;
-        }
-
-        return (col, row);
-    }
+    private (int Col, int Row)? HitTestCell(double x, double y) => Geometry.CellAt(x, y, GridColumns, GridRows);
 
     // ---------- 双击改名 ----------
 
@@ -497,8 +389,7 @@ public partial class IconCanvas : UserControl
             return;
         }
 
-        double fit = Math.Min(vw / _contentWidth, vh / _contentHeight);
-        ZoomFactor = Math.Min(Math.Max(fit, MinZoom), MaxZoom);
+        ZoomFactor = CanvasGeometry.FitZoom(vw, vh, _contentWidth, _contentHeight);
     }
 
     public void SelectItem(string? name)

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace DesktopLayoutManager.App;
+namespace DesktopLayoutManager.Core;
 
 /// <summary>应用设置（持久化到 %LOCALAPPDATA%\DesktopLayoutManager\settings.json）。</summary>
 public sealed class SettingsStore

@@ -6,7 +6,7 @@ using System.Windows;
 using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.Services;
 using DesktopLayoutManager.Core.Model;
-using DesktopLayoutManager.App.Wpf.Interop;
+using DesktopLayoutManager.Core.Cli;
 
 namespace DesktopLayoutManager.App.Wpf;
 
@@ -23,7 +23,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         // CLI 命令模式：跳过单实例，执行后退出
-        if (TryRunCli(e.Args))
+        if (CliRunner.TryRun(e.Args))
         {
             Shutdown();
             return;
@@ -44,7 +44,7 @@ public partial class App : Application
         _window.Show();
 
         // 托盘 + 守护
-        _tray = new NativeTrayIcon();
+        _tray = new NativeTrayIcon(action => Dispatcher.BeginInvoke(action));
         _tray.MenuClicked += OnTrayMenuClicked;
         _tray.SetTooltip("DesktopLayoutManager");
         BuildTrayMenu();
@@ -102,58 +102,6 @@ public partial class App : Application
         AppServices.Guard?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
-    }
-
-    /// <summary>命令行命令模式：--capture / --restore（与 WinUI 版一致）。</summary>
-    private static bool TryRunCli(string[] args)
-    {
-        if (Array.IndexOf(args, "--clean-display-cache") >= 0)
-        {
-            try
-            {
-                var cleaner = new Core.Display.DisplayCacheCleaner
-                {
-                    ActivePatterns = Core.Display.DisplayCacheCleaner.DetectActivePatterns().ToArray()
-                };
-                var preview = cleaner.DryRun();
-                string backupDir = AppServices.Backup.CreateBackup();
-                var deleted = cleaner.Clean();
-                Console.WriteLine($"已删除 {deleted.Count}/{preview.Count} 个缓存条目。备份目录：{backupDir}");
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"清理失败：{ex.Message}");
-            }
-
-            return true;
-        }
-
-        int i = Array.IndexOf(args, "--capture");
-        if (i >= 0 && i + 1 < args.Length)
-        {
-            var snapshot = AppServices.Capture.Capture($"CLI {DateTime.Now:yyyy-MM-dd HH:mm}");
-            SnapshotStore.SaveToFile(args[i + 1], snapshot);
-            Console.WriteLine($"已采集 {snapshot.Layout.Icons.Count} 个图标 → {args[i + 1]}");
-            return true;
-        }
-
-        i = Array.IndexOf(args, "--restore");
-        if (i >= 0 && i + 1 < args.Length)
-        {
-            var snapshot = SnapshotStore.LoadFromFile(args[i + 1]);
-            if (snapshot == null)
-            {
-                Console.Error.WriteLine($"布局文件无效：{args[i + 1]}");
-                return true;
-            }
-
-            AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
-            var result = AppServices.Restore.Restore(snapshot.Layout);
-            Console.WriteLine($"已恢复 {result.RestoredCount}/{result.CurrentIconCount} 个图标");
-            return true;
-        }
-
-        return false;
     }
 
     private void OnGuardNotified(Core.Guard.GuardNotification notification)

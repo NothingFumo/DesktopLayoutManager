@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
-using DesktopLayoutManager.App.Interop;
 using DesktopLayoutManager.Core.Display;
+using DesktopLayoutManager.Core.Cli;
 using DesktopLayoutManager.Core.Guard;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
@@ -19,7 +19,6 @@ public partial class App : Application
     private const int SwHide = 0;
 
     private static List<MenuItem> _trayItems = [];
-    private bool _cleanDisplayCache;
     private IntPtr _originalWndProc;
     private Mutex? _singleInstanceMutex;
     private NativeTrayIcon? _tray;
@@ -63,10 +62,9 @@ public partial class App : Application
     {
         var cmd = Environment.GetCommandLineArgs();
         _trayOnly = cmd.Contains("--tray");
-        _cleanDisplayCache = cmd.Contains("--clean-display-cache");
 
         // CLI 命令模式：跳过单实例（与 GUI 无共享写状态），执行后退出，不初始化 UI
-        if (TryRunCli(cmd))
+        if (CliRunner.TryRun(cmd))
         {
             Exit();
             return;
@@ -97,7 +95,8 @@ public partial class App : Application
         }
 
         // 托盘 + 守护
-        _tray = new NativeTrayIcon();
+        _tray = new NativeTrayIcon(action => Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+            .TryEnqueue(() => action()));
         _tray.MenuClicked += OnTrayMenuClicked;
         _tray.SetTooltip("DesktopLayoutManager");
         BuildTrayMenu();
@@ -118,13 +117,6 @@ public partial class App : Application
             SetWindowPos(_windowHandle, IntPtr.Zero, 0, 0, 0, 0, SwpHideWindow);
         }
 
-        if (_cleanDisplayCache)
-        {
-            _window.Close();
-            RunCleanDisplayCache();
-            return;
-        }
-
         // 首启引导
         if (!AppServices.Settings.FirstRunDone && AppServices.SnapshotStore.List().Count == 0)
             _ = ShowFirstRunWizardAsync();
@@ -135,41 +127,6 @@ public partial class App : Application
         if (msg == WmDisplayChange) AppServices.Guard?.SignalTopologyChanged();
 
         return CallWindowProcW(_originalWndProc, hWnd, msg, wParam, lParam);
-    }
-
-    /// <summary>
-    ///     命令行命令模式（借鉴 DesktopIconLayout 的 --capture/--restore）：
-    ///     --capture &lt;json&gt; 采集当前布局到文件；--restore &lt;json&gt; 恢复文件中的布局并输出结果。
-    ///     跳过单实例检查：capture 只读、restore 写桌面位置（不改变拓扑，守护不触发），与 GUI 并行安全。
-    /// </summary>
-    private static bool TryRunCli(string[] args)
-    {
-        var i = Array.IndexOf(args, "--capture");
-        if (i >= 0 && i + 1 < args.Length)
-        {
-            var snapshot = AppServices.Capture.Capture($"CLI {DateTime.Now:yyyy-MM-dd HH:mm}");
-            SnapshotStore.SaveToFile(args[i + 1], snapshot);
-            Console.WriteLine($"已采集 {snapshot.Layout.Icons.Count} 个图标 → {args[i + 1]}");
-            return true;
-        }
-
-        i = Array.IndexOf(args, "--restore");
-        if (i >= 0 && i + 1 < args.Length)
-        {
-            var snapshot = SnapshotStore.LoadFromFile(args[i + 1]);
-            if (snapshot == null)
-            {
-                Console.Error.WriteLine($"布局文件无效：{args[i + 1]}");
-                return true;
-            }
-
-            AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
-            var result = AppServices.Restore.Restore(snapshot.Layout);
-            Console.WriteLine($"已恢复 {result.RestoredCount}/{result.CurrentIconCount} 个图标");
-            return true;
-        }
-
-        return false;
     }
 
     private void OnGuardNotified(GuardNotification notification)
@@ -515,29 +472,6 @@ public partial class App : Application
         dialog.Closed += (_, _) => tcs.TrySetResult(false);
         _ = dialog.ShowAsync();
         await tcs.Task;
-    }
-
-    private void RunCleanDisplayCache()
-    {
-        try
-        {
-            var cleaner = new DisplayCacheCleaner
-            {
-                ActivePatterns = DisplayCacheCleaner.DetectActivePatterns().ToArray()
-            };
-            var preview = cleaner.DryRun();
-            var backupDir = AppServices.Backup.CreateBackup();
-            var deleted = cleaner.Clean();
-            MessageBoxW(IntPtr.Zero,
-                $"已删除 {deleted.Count}/{preview.Count} 个缓存条目。\n备份目录：{backupDir}",
-                "清理完成", 0x00000040);
-        }
-        catch (Exception ex)
-        {
-            MessageBoxW(IntPtr.Zero, ex.Message, "清理失败", 0x00000010);
-        }
-
-        Exit();
     }
 
     private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

@@ -7,3 +7,7 @@ global using System.Runtime.InteropServices;
 global using System.Text;
 global using System.Threading;
 global using System.Threading.Tasks;
+
+// 共享服务与托盘位于 Core
+global using DesktopLayoutManager.Core;
+global using DesktopLayoutManager.Core.Tray;

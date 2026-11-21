@@ -4,7 +4,7 @@ using DesktopLayoutManager.Core.Registry;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.Win32;
 
-namespace DesktopLayoutManager.App;
+namespace DesktopLayoutManager.Core;
 
 /// <summary>应用级共享服务与设置（单例）。</summary>
 public static class AppServices
@@ -61,18 +61,24 @@ public static class AppServices
     {
         get
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
             return key?.GetValue(RunValueName) is string value &&
                    value.Contains("--tray", StringComparison.OrdinalIgnoreCase);
         }
         set
         {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey, true);
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey, true);
             if (value)
-                key.SetValue(RunValueName, $"\"{System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName}\" --tray");
+                key.SetValue(RunValueName, $"\"{CurrentProcessPath()}\" --tray");
             else
                 key.DeleteValue(RunValueName, false);
         }
+    }
+
+    /// <summary>当前可执行文件路径（net48 无 Environment.ProcessPath）。</summary>
+    private static string CurrentProcessPath()
+    {
+        return System.Diagnostics.Process.GetCurrentProcess().MainModule!.FileName;
     }
 
     /// <summary>创建守护（参数取自设置）。</summary>

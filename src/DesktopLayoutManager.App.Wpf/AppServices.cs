@@ -23,11 +23,12 @@ public static class AppServices
     static AppServices()
     {
         ListView = new DesktopListView();
+        Desktop = DesktopIcons.CreateDefault();
         ShellBag = new ShellBagStore();
         SnapshotStore = new SnapshotStore(SnapshotsDir);
         Backup = new BackupService(BackupsDir);
-        Capture = new LayoutCaptureService(ListView, ShellBag);
-        Restore = new LayoutRestoreService(ListView);
+        Capture = new LayoutCaptureService(Desktop, ShellBag);
+        Restore = new LayoutRestoreService(Desktop);
         Export = new ExportBundleService(ShellBag, Backup);
         CacheReset = new CacheResetService(ShellBag, Backup);
         History = new GuardHistoryStore(AppData);
@@ -38,6 +39,9 @@ public static class AppServices
     }
 
     public static DesktopListView ListView { get; }
+
+    /// <summary>桌面图标读写 seam（PIDL 优先，ListView 回退）。</summary>
+    public static IDesktopIcons Desktop { get; }
     public static ShellBagStore ShellBag { get; }
     public static SnapshotStore SnapshotStore { get; }
     public static BackupService Backup { get; }
@@ -74,7 +78,7 @@ public static class AppServices
     /// <summary>创建守护（参数取自设置）。</summary>
     public static LayoutGuard CreateGuard()
     {
-        var guard = new LayoutGuard(ListView, SnapshotStore, Restore, new GuardOptions
+        var guard = new LayoutGuard(Desktop, SnapshotStore, Restore, new GuardOptions
         {
             StabilitySamples = Settings.StabilitySamples,
             StabilityTimeoutSeconds = Settings.StabilityTimeoutSeconds,

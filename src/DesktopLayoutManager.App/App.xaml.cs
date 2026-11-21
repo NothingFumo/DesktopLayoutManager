@@ -414,7 +414,7 @@ public partial class App : Application
             var switcher = new DisplaySwitcher();
             switcher.Switch((DisplayMode)mode);
             var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.ListView.ReadIcons();
+            var icons = AppServices.Desktop.ReadIcons();
             var grid = LayoutCaptureService.InferGrid(icons);
             var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, (DisplayMode)mode);
             if (matched != null)

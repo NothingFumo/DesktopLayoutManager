@@ -160,7 +160,7 @@ public partial class DashboardView : UserControl
             switcher.Switch(displayMode, 8);
 
             var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.ListView.ReadIcons();
+            var icons = AppServices.Desktop.ReadIcons();
             var grid = LayoutCaptureService.InferGrid(icons);
             var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, displayMode);
             if (matched != null)

@@ -32,7 +32,7 @@ public sealed record GuardOptions
 /// </summary>
 public sealed class LayoutGuard : IDisposable
 {
-    private readonly DesktopListView _listView;
+    private readonly IDesktopIcons _desktop;
     private readonly object _lock = new();
     private readonly GuardOptions _options;
     private readonly Timer _pollTimer;
@@ -44,10 +44,10 @@ public sealed class LayoutGuard : IDisposable
     private TopologySignature? _lastSignature;
     private bool _running;
 
-    public LayoutGuard(DesktopListView listView, SnapshotStore store, LayoutRestoreService restore,
+    public LayoutGuard(IDesktopIcons desktop, SnapshotStore store, LayoutRestoreService restore,
         GuardOptions? options = null)
     {
-        _listView = listView;
+        _desktop = desktop;
         _store = store;
         _restore = restore;
         _options = options ?? new GuardOptions();
@@ -163,7 +163,7 @@ public sealed class LayoutGuard : IDisposable
                 int count;
                 try
                 {
-                    count = _listView.ReadIcons().Count;
+                    count = _desktop.ReadIcons().Count;
                 }
                 catch
                 {
@@ -201,7 +201,7 @@ public sealed class LayoutGuard : IDisposable
     /// <summary>网格/签名匹配 + 匹配质量保护的自动恢复。</summary>
     private async Task RestoreWithProtectionAsync(TopologySignature topology)
     {
-        var currentIcons = _listView.ReadIcons();
+        var currentIcons = _desktop.ReadIcons();
         var grid = LayoutCaptureService.InferGrid(currentIcons);
         var snapshot = _store.FindBestMatch(grid, topology);
 
@@ -233,7 +233,7 @@ public sealed class LayoutGuard : IDisposable
     {
         try
         {
-            return LayoutCaptureService.InferGrid(_listView.ReadIcons()).Label;
+            return LayoutCaptureService.InferGrid(_desktop.ReadIcons()).Label;
         }
         catch
         {

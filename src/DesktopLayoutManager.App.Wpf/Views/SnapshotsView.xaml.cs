@@ -61,7 +61,7 @@ public partial class SnapshotsView : UserControl
         PreviewCanvas.Visibility = Visibility.Visible;
 
         _geometry = LayoutGeometryCalculator.Calculate(snapshot.Layout);
-        var liveIcons = AppServices.ListView.ReadIcons();
+        var liveIcons = AppServices.Desktop.ReadIcons();
         var liveNames = liveIcons.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         PreviewCanvas.GridColumns = Math.Max(snapshot.Layout.Grid.Columns, 1);
@@ -89,11 +89,11 @@ public partial class SnapshotsView : UserControl
         try
         {
             var target = _geometry.CellRect(col, row);
-            var liveIcons = AppServices.ListView.ReadIcons();
+            var liveIcons = AppServices.Desktop.ReadIcons();
             var live = liveIcons.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
             if (live != null)
             {
-                AppServices.ListView.SetPosition(live.Index, (int)target.X, (int)target.Y);
+                AppServices.Desktop.SetPositions([(live.Token, (int)target.X, (int)target.Y)]);
                 AppServices.History.Append($"拖拽调整「{name}」→ 列 {col} 行 {row}");
                 ShowStatus($"已直接修改桌面：「{name}」→ 列 {col} 行 {row}。可点「撤销本次拖拽」回退到快照布局。");
             }

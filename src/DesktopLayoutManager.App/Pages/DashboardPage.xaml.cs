@@ -142,7 +142,7 @@ public sealed partial class DashboardPage : Page
             switcher.Switch(displayMode);
 
             var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.ListView.ReadIcons();
+            var icons = AppServices.Desktop.ReadIcons();
             var grid = LayoutCaptureService.InferGrid(icons);
             var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, displayMode);
             if (matched != null)

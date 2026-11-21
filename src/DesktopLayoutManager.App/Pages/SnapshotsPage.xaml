@@ -31,7 +31,6 @@
                     ToolTipService.ToolTip="恢复所选快照的布局（画布上的拖拽也会一并回退）" />
             <Button x:Name="ExportButton" Content="导出为文档格式" Click="Export_Click" IsEnabled="False" />
             <ToggleButton x:Name="ScreenshotToggle" Content="截图对照" Click="ScreenshotToggle_Click" IsEnabled="False" />
-            <Button x:Name="RevertButton" Content="撤销本次拖拽" Click="RevertDrag_Click" IsEnabled="False" />
             <Button x:Name="DeleteButton" Content="删除" Click="Delete_Click" IsEnabled="False" />
         </StackPanel>
 

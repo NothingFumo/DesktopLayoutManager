@@ -46,7 +46,6 @@ public partial class SnapshotsView : UserControl
         RestoreButton.IsEnabled = hasSelection;
         ExportButton.IsEnabled = hasSelection;
         ScreenshotToggle.IsEnabled = hasSelection;
-        RevertButton.IsEnabled = hasSelection;
         DeleteButton.IsEnabled = hasSelection;
         PreviewEmpty.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
 
@@ -205,25 +204,6 @@ public partial class SnapshotsView : UserControl
         catch (Exception ex)
         {
             AppServices.History.Append($"导出失败：{ex.Message}", GuardEventLevel.Error);
-        }
-    }
-
-    private void RevertDrag_Click(object sender, RoutedEventArgs e)
-    {
-        if (_current == null)
-        {
-            return;
-        }
-
-        try
-        {
-            var result = AppServices.Restore.Restore(_current.Layout);
-            AppServices.History.Append($"撤销拖拽：已复位 {result.RestoredCount} 个图标");
-            _ = RenderPreviewAsync(_current);
-        }
-        catch (Exception ex)
-        {
-            AppServices.History.Append($"撤销拖拽失败：{ex.Message}", GuardEventLevel.Error);
         }
     }
 

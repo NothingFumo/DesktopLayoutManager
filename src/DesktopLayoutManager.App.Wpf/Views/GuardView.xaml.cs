@@ -60,16 +60,40 @@ public partial class GuardView : UserControl
             AppServices.History.Append(wasRunning
                 ? "守护参数已保存并重启守护"
                 : "守护参数已保存（守护未运行，下次启动生效）", GuardEventLevel.Success);
+            ShowStatus(wasRunning ? "参数已保存，守护已按新参数重启。" : "参数已保存，守护未运行。");
         }
         catch (Exception ex)
         {
             AppServices.History.Append($"保存参数失败：{ex.Message}", GuardEventLevel.Error);
+            ShowStatus($"保存失败：{ex.Message}");
         }
     }
 
     private void ClearHistory_Click(object sender, RoutedEventArgs e)
     {
+        if (AppServices.History.Load().Count == 0)
+        {
+            ShowStatus("历史已经是空的。");
+            return;
+        }
+
+        var result = System.Windows.MessageBox.Show(
+            System.Windows.Window.GetWindow(this),
+            "将删除全部守护事件记录，无法恢复。布局快照与备份不受影响。",
+            "清空守护历史",
+            System.Windows.MessageBoxButton.OKCancel,
+            System.Windows.MessageBoxImage.Warning,
+            System.Windows.MessageBoxResult.Cancel);
+
+        if (result != System.Windows.MessageBoxResult.OK) return;
+
         AppServices.History.Clear();
         RefreshHistory();
+        ShowStatus("守护历史已清空。");
+    }
+
+    private void ShowStatus(string text)
+    {
+        StatusText.Text = text;
     }
 }

@@ -63,16 +63,41 @@ public sealed partial class GuardPage : Page
             AppServices.History.Append(wasRunning
                 ? "守护参数已保存并重启守护"
                 : "守护参数已保存（守护未运行，下次启动生效）", GuardEventLevel.Success);
+            ShowStatus(wasRunning ? "参数已保存，守护已按新参数重启。" : "参数已保存，守护未运行。");
         }
         catch (Exception ex)
         {
             AppServices.History.Append($"保存参数失败：{ex.Message}", GuardEventLevel.Error);
+            ShowStatus($"保存失败：{ex.Message}");
         }
     }
 
-    private void ClearHistory_Click(object sender, RoutedEventArgs e)
+    private async void ClearHistory_Click(object sender, RoutedEventArgs e)
     {
+        if (AppServices.History.Load().Count == 0)
+        {
+            ShowStatus("历史已经是空的。");
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "清空守护历史",
+            Content = "将删除全部守护事件记录，无法恢复。布局快照与备份不受影响。",
+            PrimaryButtonText = "清空",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
         AppServices.History.Clear();
         RefreshHistory();
+        ShowStatus("守护历史已清空。");
+    }
+
+    private void ShowStatus(string text)
+    {
+        StatusText.Text = text;
     }
 }

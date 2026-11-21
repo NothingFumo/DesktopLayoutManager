@@ -1,11 +1,16 @@
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
 public sealed partial class GuardPage : Page
 {
+    /// <summary>历史列表行（级别色转成画刷，供 XAML 绑定）。</summary>
+    private sealed record HistoryRow(string TimeText, string LevelText, string Message, string RepeatText, Brush LevelBrush);
+
     public GuardPage()
     {
         InitializeComponent();
@@ -23,20 +28,18 @@ public sealed partial class GuardPage : Page
 
     private void RefreshHistory()
     {
-        HistoryList.ItemsSource = AppServices.History.Load()
-            .OrderByDescending(x => x.Time)
-            .Select(x => new
-            {
-                TimeText = x.Time.ToString("yyyy-MM-dd HH:mm:ss"),
-                LevelText = x.Level switch
-                {
-                    GuardEventLevel.Success => "成功",
-                    GuardEventLevel.Warning => "警告",
-                    GuardEventLevel.Error => "错误",
-                    _ => "信息"
-                },
-                x.Message
-            }).ToList();
+        var level = (LevelFilterCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+        GuardEventLevel? filter = string.IsNullOrEmpty(level) ? null : Enum.Parse<GuardEventLevel>(level);
+
+        HistoryList.ItemsSource = GuardHistoryView.Build(AppServices.History.Load(), filter)
+            .Select(r => new HistoryRow(r.TimeText, r.LevelText, r.Message, r.RepeatText,
+                new SolidColorBrush(Color.FromArgb(r.Color.A, r.Color.R, r.Color.G, r.Color.B))))
+            .ToList();
+    }
+
+    private void LevelFilter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (HistoryList != null) RefreshHistory();
     }
 
     private void SaveParams_Click(object sender, RoutedEventArgs e)

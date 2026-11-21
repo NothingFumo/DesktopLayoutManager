@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using DesktopLayoutManager.Core.Services;
 
 namespace DesktopLayoutManager.App.Wpf.Views;
@@ -7,6 +8,9 @@ namespace DesktopLayoutManager.App.Wpf.Views;
 /// <summary>守护页（WPF 版）：参数即时生效 + 事件历史。</summary>
 public partial class GuardView : UserControl
 {
+    /// <summary>历史列表行（级别色转成画刷，供 XAML 绑定）。</summary>
+    private sealed record HistoryRow(string TimeText, string LevelText, string Message, string RepeatText, Brush LevelBrush);
+
     public GuardView()
     {
         InitializeComponent();
@@ -21,20 +25,18 @@ public partial class GuardView : UserControl
 
     private void RefreshHistory()
     {
-        HistoryList.ItemsSource = AppServices.History.Load()
-            .OrderByDescending(x => x.Time)
-            .Select(x => new
-            {
-                TimeText = x.Time.ToString("yyyy-MM-dd HH:mm:ss"),
-                LevelText = x.Level switch
-                {
-                    GuardEventLevel.Success => "成功",
-                    GuardEventLevel.Warning => "警告",
-                    GuardEventLevel.Error => "错误",
-                    _ => "信息"
-                },
-                x.Message
-            }).ToList();
+        string? level = (LevelFilterCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+        GuardEventLevel? filter = string.IsNullOrEmpty(level) ? null : (GuardEventLevel)Enum.Parse(typeof(GuardEventLevel), level);
+
+        HistoryList.ItemsSource = GuardHistoryView.Build(AppServices.History.Load(), filter)
+            .Select(r => new HistoryRow(r.TimeText, r.LevelText, r.Message, r.RepeatText,
+                new SolidColorBrush(Color.FromArgb(r.Color.A, r.Color.R, r.Color.G, r.Color.B))))
+            .ToList();
+    }
+
+    private void LevelFilter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (HistoryList != null) RefreshHistory();
     }
 
     private void SaveParams_Click(object sender, RoutedEventArgs e)

@@ -1,4 +1,5 @@
 using DesktopLayoutManager.Core.Canvas;
+using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
 
 namespace DesktopLayoutManager.Tests;

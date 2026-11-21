@@ -36,14 +36,25 @@
             </StackPanel>
         </Border>
 
-        <TextBlock Grid.Row="1" Text="守护事件历史（最近 100 条）" FontWeight="SemiBold" Margin="0,12,0,4"/>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,4">
+            <TextBlock Text="守护事件历史（最近 100 条，连续重复已折叠）" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <ComboBox x:Name="LevelFilterCombo" Width="120" Margin="10,0,0,0" SelectedIndex="0"
+                      SelectionChanged="LevelFilter_Changed">
+                <ComboBoxItem Content="全部级别" Tag=""/>
+                <ComboBoxItem Content="信息" Tag="Info"/>
+                <ComboBoxItem Content="成功" Tag="Success"/>
+                <ComboBoxItem Content="警告" Tag="Warning"/>
+                <ComboBoxItem Content="错误" Tag="Error"/>
+            </ComboBox>
+        </StackPanel>
         <ListView x:Name="HistoryList" Grid.Row="2">
             <ListView.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal" Margin="2">
                         <TextBlock Text="{Binding TimeText}" Foreground="#FF8A8A8A" Margin="0,0,10,0"/>
-                        <TextBlock Text="{Binding LevelText}" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                        <TextBlock Text="{Binding LevelText}" FontWeight="SemiBold" Foreground="{Binding LevelBrush}" Margin="0,0,10,0"/>
                         <TextBlock Text="{Binding Message}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding RepeatText}" Foreground="#FF8A8A8A" Margin="8,0,0,0"/>
                     </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>

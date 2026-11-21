@@ -226,7 +226,7 @@ public partial class IconCanvas : UserControl
         return ToColor(BlockPalette.Background(selected, item.IsHidden, item.IsDirty, item.IsMissing, item.OutOfSync));
     }
 
-    private static Color ToColor(Argb c) => Color.FromArgb(c.A, c.R, c.G, c.B);
+    private static Color ToColor(DesktopLayoutManager.Core.Model.Argb c) => Color.FromArgb(c.A, c.R, c.G, c.B);
 
     private static Color BorderColor(IconCanvasItem item, bool selected)
     {

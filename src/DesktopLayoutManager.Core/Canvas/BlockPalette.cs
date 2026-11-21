@@ -1,7 +1,6 @@
-namespace DesktopLayoutManager.Core.Canvas;
+using DesktopLayoutManager.Core.Model;
 
-/// <summary>框架无关的 32 位 ARGB 颜色（WinUI/WPF 各自转成自己的 Color 类型）。</summary>
-public readonly record struct Argb(byte A, byte R, byte G, byte B);
+namespace DesktopLayoutManager.Core.Canvas;
 
 /// <summary>
 ///     画布配色：选中 &gt; 隐藏 &gt; 已修改 &gt; 缺失 &gt; 未应用 &gt; 默认。

@@ -408,6 +408,14 @@ public partial class IconCanvas : UserControl
         SelectionChanged?.Invoke(name);
     }
 
+    /// <summary>清除（数据为空时）。</summary>
+    public void Clear()
+    {
+        _items = null;
+        SelectedName = null;
+        Root.Children.Clear();
+    }
+
     private void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         // 空白处点击取消选中

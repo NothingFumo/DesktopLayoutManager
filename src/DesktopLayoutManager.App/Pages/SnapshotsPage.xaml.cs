@@ -27,6 +27,7 @@ public sealed partial class SnapshotsPage : Page
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         RefreshList();
+        UpdateSelectionState();
     }
 
     private void RefreshList()
@@ -37,8 +38,28 @@ public sealed partial class SnapshotsPage : Page
             $"{s.Layout.Icons.Count} 个图标 · 网格 {s.Layout.Grid.Label} · {s.CreatedAt:yyyy-MM-dd HH:mm}")).ToList();
     }
 
+    /// <summary>选择驱动：未选中快照时禁用依赖所选的操作，并显示预览空态。</summary>
+    private void UpdateSelectionState()
+    {
+        var hasSelection = SnapshotsList.SelectedItem is SnapshotRow;
+        RestoreButton.IsEnabled = hasSelection;
+        ExportButton.IsEnabled = hasSelection;
+        ScreenshotToggle.IsEnabled = hasSelection;
+        RevertButton.IsEnabled = hasSelection;
+        DeleteButton.IsEnabled = hasSelection;
+        PreviewEmpty.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
+
+        if (!hasSelection)
+        {
+            _current = null;
+            PreviewCanvas.Clear();
+            ScreenshotImage.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void SnapshotsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        UpdateSelectionState();
         if (SnapshotsList.SelectedItem is not SnapshotRow row) return;
 
         var snapshot = AppServices.SnapshotStore.Load(row.Id);
@@ -50,6 +71,7 @@ public sealed partial class SnapshotsPage : Page
 
     private async Task RenderPreviewAsync(Snapshot snapshot)
     {
+        PreviewEmpty.Visibility = Visibility.Collapsed;
         ScreenshotImage.Visibility = Visibility.Collapsed;
         PreviewCanvas.Visibility = Visibility.Visible;
 

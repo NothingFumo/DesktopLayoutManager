@@ -6,13 +6,15 @@
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
+        <!-- 工具栏 1：采集 -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-            <TextBox x:Name="SnapshotNameBox" Width="160" ToolTip="快照名称（留空用时间戳）"/>
-            <ComboBox x:Name="ModeOverrideCombo" Width="170" Margin="8,0,0,0" SelectedIndex="0">
+            <TextBox x:Name="SnapshotNameBox" Width="220" ToolTip="快照名称（留空用时间戳）"/>
+            <ComboBox x:Name="ModeOverrideCombo" Width="190" Margin="8,0,0,0" SelectedIndex="0">
                 <ComboBoxItem Content="模式覆盖：无" Tag=""/>
                 <ComboBoxItem Content="模式覆盖：扩展" Tag="extend"/>
                 <ComboBoxItem Content="模式覆盖：仅电脑屏幕" Tag="internal"/>
@@ -20,14 +22,19 @@
                 <ComboBoxItem Content="模式覆盖：仅第二屏幕" Tag="external"/>
             </ComboBox>
             <Button Content="采集并保存" Padding="10,4" Margin="8,0,0,0" Click="Capture_Click"/>
-            <Button Content="恢复所选" Padding="10,4" Margin="8,0,0,0" Click="Restore_Click"/>
-            <Button Content="导出为文档格式" Padding="10,4" Margin="8,0,0,0" Click="Export_Click"/>
-            <Button Content="撤销本次拖拽" Padding="10,4" Margin="8,0,0,0" Click="RevertDrag_Click"/>
-            <ToggleButton x:Name="ScreenshotToggle" Content="截图对照" Margin="8,0,0,0" Click="ScreenshotToggle_Click"/>
-            <Button Content="删除" Padding="10,4" Margin="8,0,0,0" Click="Delete_Click"/>
         </StackPanel>
 
-        <Grid Grid.Row="1">
+        <!-- 工具栏 2：针对所选快照的操作（未选中时禁用） -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="RestoreButton" Content="恢复所选" Padding="10,4" Click="Restore_Click" IsEnabled="False"
+                    ToolTip="恢复所选快照的布局（画布上的拖拽也会一并回退）"/>
+            <Button x:Name="ExportButton" Content="导出为文档格式" Padding="10,4" Margin="8,0,0,0" Click="Export_Click" IsEnabled="False"/>
+            <ToggleButton x:Name="ScreenshotToggle" Content="截图对照" Margin="8,0,0,0" Click="ScreenshotToggle_Click" IsEnabled="False"/>
+            <Button x:Name="RevertButton" Content="撤销本次拖拽" Padding="10,4" Margin="8,0,0,0" Click="RevertDrag_Click" IsEnabled="False"/>
+            <Button x:Name="DeleteButton" Content="删除" Padding="10,4" Margin="8,0,0,0" Click="Delete_Click" IsEnabled="False"/>
+        </StackPanel>
+
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="340"/>
                 <ColumnDefinition Width="*"/>
@@ -47,9 +54,11 @@
             <Grid Grid.Column="1" Margin="12,0,0,0">
                 <controls:IconCanvas x:Name="PreviewCanvas" AllowRename="False"/>
                 <Image x:Name="ScreenshotImage" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                <TextBlock x:Name="PreviewEmpty" Text="选择左侧快照查看画布预览"
+                           Foreground="#FF8A8A8A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
         </Grid>
 
-        <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,8,0,0" Foreground="#FF107C10" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#FF107C10" TextWrapping="Wrap"/>
     </Grid>
 </UserControl>

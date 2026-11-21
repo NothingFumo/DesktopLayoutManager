@@ -31,13 +31,18 @@
             </StackPanel>
         </StackPanel>
 
-        <TextBlock Grid.Row="1" Margin="0,8,0,0" Style="{StaticResource BodyStrongTextBlockStyle}" Text="最近守护事件" />
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
+            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="最近事件（最多 5 条）" VerticalAlignment="Center" />
+            <HyperlinkButton Content="在守护页查看全部 →" Click="OpenGuardPage_Click" />
+        </StackPanel>
         <ListView x:Name="RecentEventsList" Grid.Row="2" SelectionMode="None">
             <ListView.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="{Binding TimeText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" MaxWidth="560" />
+                        <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" MaxWidth="520"
+                                   Foreground="{Binding LevelBrush}" />
+                        <TextBlock Text="{Binding RepeatText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>

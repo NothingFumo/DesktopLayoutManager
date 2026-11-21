@@ -9,8 +9,25 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Current = this;
         Nav.SelectedIndex = 0;
         LoadWindowIcon();
+    }
+
+    /// <summary>当前主窗口（供页面内跳转发起导航）。</summary>
+    public static MainWindow? Current { get; private set; }
+
+    /// <summary>按 Tag 切换导航项。</summary>
+    public void NavigateTo(string tag)
+    {
+        foreach (var item in Nav.Items.OfType<ListBoxItem>())
+        {
+            if (item.Tag as string == tag)
+            {
+                Nav.SelectedItem = item;
+                return;
+            }
+        }
     }
 
     /// <summary>窗口图标：从输出目录 Assets/app.ico 加载（WPF Icon 资源路径在 None 构建下无效）。</summary>

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.Services;
 using DesktopLayoutManager.Core.Model;
@@ -11,6 +12,9 @@ namespace DesktopLayoutManager.App.Wpf.Views;
 /// <summary>概览页：守护状态、最近事件、采集/恢复/撤销、切换显示模式（WinUI 版移植）。</summary>
 public partial class DashboardView : UserControl
 {
+    /// <summary>概览只放最近 5 条（级别配色 + 重复折叠）；完整历史在守护页。</summary>
+    private sealed record RecentEventRow(string TimeText, string Message, string RepeatText, Brush LevelBrush);
+
     public DashboardView()
     {
         InitializeComponent();
@@ -46,13 +50,15 @@ public partial class DashboardView : UserControl
 
     private void RefreshEvents()
     {
-        RecentEventsList.ItemsSource = AppServices.History.Load()
-            .OrderByDescending(e => e.Time)
-            .Take(10)
-            .Select(e => new { TimeText = e.Time.ToString("HH:mm:ss"), e.Message })
+        var history = AppServices.History.Load();
+        RecentEventsList.ItemsSource = GuardHistoryView.Build(history, max: 5)
+            .Select(r => new RecentEventRow(r.TimeText, r.Message, r.RepeatText,
+                new SolidColorBrush(Color.FromArgb(r.Color.A, r.Color.R, r.Color.G, r.Color.B))))
             .ToList();
-        GuardDetailText.Text = AppServices.History.Load().LastOrDefault()?.Message ?? "尚无事件";
+        GuardDetailText.Text = history.LastOrDefault()?.Message ?? "尚无事件";
     }
+
+    private void OpenGuardPage_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.NavigateTo("Guard");
 
     private void GuardToggle_Click(object sender, RoutedEventArgs e)
     {

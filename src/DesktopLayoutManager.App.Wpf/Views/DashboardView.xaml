@@ -31,13 +31,18 @@
             <Button Content="切换并恢复" Padding="14,6" Margin="8,0,0,0" Click="SwitchMode_Click"/>
         </StackPanel>
 
-        <TextBlock Grid.Row="4" Text="最近守护事件" FontWeight="SemiBold" Margin="0,12,0,4"/>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,12,0,4">
+            <TextBlock Text="最近事件（最多 5 条）" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Button Content="在守护页查看全部 →" Padding="8,2" Margin="10,0,0,0" Click="OpenGuardPage_Click"/>
+        </StackPanel>
         <ListView x:Name="RecentEventsList" Grid.Row="5" Margin="0,0,0,8">
             <ListView.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="{Binding TimeText}" Foreground="#FF8A8A8A" Margin="0,0,10,0"/>
-                        <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" MaxWidth="700"/>
+                        <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" MaxWidth="600"
+                                   Foreground="{Binding LevelBrush}"/>
+                        <TextBlock Text="{Binding RepeatText}" Foreground="#FF8A8A8A" Margin="8,0,0,0"/>
                     </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>

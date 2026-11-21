@@ -52,6 +52,7 @@ public sealed partial class IconManagerPage : Page
     {
         public override string ToString() => Label;
     }
+    private readonly List<IconManagerRow> _allRows = [];
     private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     private readonly IconImageService _icons;
@@ -68,15 +69,12 @@ public sealed partial class IconManagerPage : Page
 
     private void RefreshAll()
     {
-        Rows.Clear();
+        _allRows.Clear();
         var items = AppServices.Visibility.Scan();
-        var hiddenCount = 0;
         foreach (var item in items)
         {
-            if (item.IsHidden) hiddenCount++;
-
             var groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
-            Rows.Add(new IconManagerRow
+            _allRows.Add(new IconManagerRow
             {
                 Name = item.Name,
                 FullPath = item.FullPath,
@@ -89,8 +87,24 @@ public sealed partial class IconManagerPage : Page
         _ = LoadIconsAsync(items);
 
         RefreshGroupCombo();
-        StatusText.Text = $"共 {items.Count} 个图标 · 隐藏 {hiddenCount} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        ApplyFilter();
     }
+
+    /// <summary>搜索过滤：只影响列表展示，批量操作仍作用于当前可见/选中的行。</summary>
+    private void ApplyFilter()
+    {
+        if (StatusText is null) return; // 初始化期间 TextChanged 先于控件就绪
+
+        var query = SearchBox?.Text?.Trim() ?? "";
+        Rows.Clear();
+        foreach (var row in _allRows)
+            if (query.Length == 0 || row.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                Rows.Add(row);
+
+        UpdateStatus();
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
     private async Task LoadIconsAsync(IReadOnlyList<IconVisibilityService.DesktopItemInfo> items)
     {
@@ -99,7 +113,7 @@ public sealed partial class IconManagerPage : Page
             var image = await _icons.GetIconAsync(item.Name);
             if (image == null) continue;
 
-            var row = Rows.FirstOrDefault(r =>
+            var row = _allRows.FirstOrDefault(r =>
                 string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
             if (row != null) row.Icon = image;
         }
@@ -175,7 +189,7 @@ public sealed partial class IconManagerPage : Page
     private void UpdateStatus()
     {
         StatusText.Text =
-            $"共 {Rows.Count} 个图标 · 隐藏 {Rows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+            $"共 {_allRows.Count} 个图标 · 显示 {Rows.Count} 个 · 隐藏 {_allRows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
     }
 
     // ---------- 显隐操作 ----------

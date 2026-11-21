@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -46,30 +47,26 @@ public partial class IconsView : UserControl
     }
 
     private readonly IconImageService _icons;
-    private readonly List<IconRow> Rows = [];
+    private readonly List<IconRow> _allRows = [];
+    private readonly ObservableCollection<IconRow> Rows = [];
 
     public IconsView()
     {
         InitializeComponent();
         _icons = new IconImageService(Dispatcher);
+        IconList.ItemsSource = Rows;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e) => RefreshAll();
 
     private void RefreshAll()
     {
-        Rows.Clear();
+        _allRows.Clear();
         var items = AppServices.Visibility.Scan();
-        int hiddenCount = 0;
         foreach (var item in items)
         {
-            if (item.IsHidden)
-            {
-                hiddenCount++;
-            }
-
             string groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
-            Rows.Add(new IconRow
+            _allRows.Add(new IconRow
             {
                 Name = item.Name,
                 FullPath = item.FullPath,
@@ -78,11 +75,30 @@ public partial class IconsView : UserControl
             });
         }
 
-        IconList.ItemsSource = Rows;
         _ = LoadIconsAsync(items);
         RefreshGroupCombo();
+        ApplyFilter();
+    }
+
+    /// <summary>搜索过滤：只影响列表展示，批量操作仍作用于当前可见/选中的行。</summary>
+    private void ApplyFilter()
+    {
+        if (StatusText == null || SearchBox == null) return; // 初始化期间 TextChanged 先于控件就绪
+
+        string query = SearchBox.Text.Trim();
+        Rows.Clear();
+        foreach (var row in _allRows)
+        {
+            if (query.Length == 0 || row.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                Rows.Add(row);
+            }
+        }
+
         UpdateStatus();
     }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
     private async Task LoadIconsAsync(IReadOnlyList<IconVisibilityService.DesktopItemInfo> items)
     {
@@ -94,7 +110,7 @@ public partial class IconsView : UserControl
                 continue;
             }
 
-            var row = Rows.FirstOrDefault(r => string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
+            var row = _allRows.FirstOrDefault(r => string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
             if (row != null)
             {
                 row.Icon = image;
@@ -178,7 +194,7 @@ public partial class IconsView : UserControl
 
     private void UpdateStatus()
     {
-        StatusText.Text = $"共 {Rows.Count} 个图标 · 隐藏 {Rows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        StatusText.Text = $"共 {_allRows.Count} 个图标 · 显示 {Rows.Count} 个 · 隐藏 {_allRows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
     }
 
     private async void Hide_Click(object sender, RoutedEventArgs e)

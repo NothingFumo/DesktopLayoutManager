@@ -29,6 +29,7 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
             <TextBlock Text="分组：" VerticalAlignment="Center" />
             <ComboBox x:Name="GroupCombo" Width="180" SelectionChanged="GroupCombo_SelectionChanged" />
+            <TextBox x:Name="SearchBox" Width="220" PlaceholderText="搜索图标名称…" TextChanged="SearchBox_TextChanged" />
             <Button Content="选中分组" Click="SelectGroup_Click" ToolTipService.ToolTip="把当前分组内图标全部选中" />
             <Button Content="移入该组" Click="AssignToGroup_Click" ToolTipService.ToolTip="把选中的图标分配到当前分组" />
             <Button Content="移出分组" Click="UnassignGroup_Click" />

@@ -31,6 +31,7 @@ public static class AppServices
         Restore = new LayoutRestoreService(Desktop);
         Export = new ExportBundleService(ShellBag, Backup);
         CacheReset = new CacheResetService(ShellBag, Backup);
+        Maintenance = new MaintenanceService(Backup, CacheReset);
         History = new GuardHistoryStore(AppData);
         Undo = new UndoSnapshotStore(SnapshotsDir);
         Visibility = new IconVisibilityService(ShellBag);
@@ -49,6 +50,9 @@ public static class AppServices
     public static LayoutRestoreService Restore { get; }
     public static ExportBundleService Export { get; }
     public static CacheResetService CacheReset { get; }
+
+    /// <summary>维护入口：备份统计/打开目录、缓存重置。</summary>
+    public static MaintenanceService Maintenance { get; }
     public static GuardHistoryStore History { get; }
     public static UndoSnapshotStore Undo { get; }
     public static IconVisibilityService Visibility { get; }

@@ -35,6 +35,24 @@
             <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
                     Padding="14">
                 <StackPanel Spacing="10">
+                    <TextBlock Text="备份与维护" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="BackupInfoText" Text="备份：—" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="打开备份文件夹" Click="OpenBackups_Click" />
+                        <Button Content="显示缓存重置…" Click="CacheReset_Click" />
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="缓存重置：先备份注册表与 IconLayouts，再停止 Explorer、删除桌面布局缓存并重启 Explorer（桌面会闪一下）。仅在布局反复错乱时使用。" />
+                    <TextBlock x:Name="MaintenanceStatusText" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                </StackPanel>
+            </Border>
+
+            <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
+                    Padding="14">
+                <StackPanel Spacing="10">
                     <TextBlock Text="引导与维护" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <StackPanel Spacing="8">
                         <Button Content="重新运行首启引导" Click="RerunWizard_Click" HorizontalAlignment="Left" />

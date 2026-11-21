@@ -28,6 +28,50 @@ public sealed partial class SettingsPage : Page
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        RefreshBackupInfo();
+    }
+
+    private void RefreshBackupInfo()
+    {
+        var (count, bytes) = AppServices.Maintenance.BackupStats();
+        BackupInfoText.Text = count == 0
+            ? "备份：暂无（首次写操作前会自动创建）"
+            : $"备份：{count} 份 · {bytes / 1024.0 / 1024.0:0.0} MB";
+    }
+
+    private void OpenBackups_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            AppServices.Maintenance.OpenBackupFolder();
+            MaintenanceStatusText.Text = $"已打开备份目录：{AppServices.Maintenance.BackupRoot}";
+        }
+        catch (Exception ex)
+        {
+            MaintenanceStatusText.Text = $"打开失败：{ex.Message}";
+        }
+    }
+
+    private async void CacheReset_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "显示缓存重置",
+            Content = "将先备份注册表与 IconLayouts，然后停止 Explorer、删除桌面布局缓存并重启 Explorer（桌面会闪一下）。\n\n仅在布局反复错乱、恢复无效时使用。继续？",
+            PrimaryButtonText = "重置",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        MaintenanceStatusText.Text = "正在重置（Explorer 会短暂重启）…";
+        var result = await Task.Run(() => AppServices.Maintenance.ResetCache());
+        MaintenanceStatusText.Text = result.Message +
+                                     (result.BackupDirectory is { } dir ? $"（备份：{dir}）" : "");
+        AppServices.History.Append($"缓存重置：{result.Message}",
+            result.Succeeded ? GuardEventLevel.Success : GuardEventLevel.Error);
+        RefreshBackupInfo();
     }
 
     private void ApplyTheme_Click(object sender, RoutedEventArgs e)

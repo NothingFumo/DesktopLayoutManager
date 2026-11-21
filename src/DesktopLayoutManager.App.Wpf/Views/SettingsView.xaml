@@ -29,7 +29,7 @@
                 <StackPanel>
                     <TextBlock Text="引导与维护" FontWeight="SemiBold"/>
                     <Button Content="重新运行首启引导" Padding="14,6" Margin="0,10,0,0" HorizontalAlignment="Left" Click="RerunWizard_Click"/>
-                    <TextBlock Text="DesktopLayoutManager · WPF (net48) · 桌面图标布局守护"
+                    <TextBlock Text="DesktopLayoutManager v1.0.0 · WPF (net48) · 桌面图标布局守护"
                                Foreground="#FF8A8A8A" Margin="0,8,0,0"/>
                 </StackPanel>
             </Border>

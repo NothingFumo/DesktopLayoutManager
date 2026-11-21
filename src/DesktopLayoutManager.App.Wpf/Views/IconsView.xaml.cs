@@ -36,8 +36,14 @@ public partial class IconsView : UserControl
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
 
-    private const string AllFilter = "__all__";
-    private const string UngroupedFilter = "__ungrouped__";
+    private const string AllFilterId = "__all__";
+    private const string UngroupedFilterId = "__ungrouped__";
+
+    /// <summary>分组下拉项：Id 是内部标识，Label 是显示文本（哨兵值不出现在界面上）。</summary>
+    private sealed record GroupFilter(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
 
     private readonly IconImageService _icons;
     private readonly List<IconRow> Rows = [];
@@ -98,27 +104,28 @@ public partial class IconsView : UserControl
 
     private void RefreshGroupCombo()
     {
-        var current = GroupCombo.SelectedItem as string;
+        string currentId = (GroupCombo.SelectedItem as GroupFilter)?.Id ?? AllFilterId;
+        var filters = new List<GroupFilter> { new(AllFilterId, "全部图标"), new(UngroupedFilterId, "未分组") };
+        filters.AddRange(AppServices.Groups.Groups.Select(g => new GroupFilter(g.Id, g.Name)));
+
         GroupCombo.Items.Clear();
-        GroupCombo.Items.Add(AllFilter);
-        GroupCombo.Items.Add(UngroupedFilter);
-        foreach (var group in AppServices.Groups.Groups)
+        foreach (var filter in filters)
         {
-            GroupCombo.Items.Add(group.Name);
+            GroupCombo.Items.Add(filter);
         }
 
-        GroupCombo.SelectedItem = current ?? AllFilter;
+        GroupCombo.SelectedItem = filters.FirstOrDefault(f => f.Id == currentId) ?? filters[0];
     }
 
     private string? CurrentGroupId()
     {
-        string? selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter || selected == UngroupedFilter)
+        var selected = GroupCombo.SelectedItem as GroupFilter;
+        if (selected == null || selected.Id == AllFilterId || selected.Id == UngroupedFilterId)
         {
             return null;
         }
 
-        return AppServices.Groups.Groups.FirstOrDefault(g => g.Name == selected)?.Id;
+        return selected.Id;
     }
 
     private void SelectAll_Click(object sender, RoutedEventArgs e) => IconList.SelectAll();
@@ -153,18 +160,18 @@ public partial class IconsView : UserControl
 
     private bool CurrentFilterIncludes(IconRow row)
     {
-        string? selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter)
+        var selected = GroupCombo.SelectedItem as GroupFilter;
+        if (selected == null || selected.Id == AllFilterId)
         {
             return true;
         }
 
-        if (selected == UngroupedFilter)
+        if (selected.Id == UngroupedFilterId)
         {
             return row.GroupName.Length == 0;
         }
 
-        return row.GroupName == selected;
+        return row.GroupName == selected.Label;
     }
 
     private void IconList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateStatus();

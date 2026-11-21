@@ -38,7 +38,7 @@
                     <TextBlock Text="引导与维护" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <StackPanel Spacing="8">
                         <Button Content="重新运行首启引导" Click="RerunWizard_Click" HorizontalAlignment="Left" />
-                        <TextBlock Text="DesktopLayoutManager v3 · WinUI 3 (Windows App SDK) · 桌面图标布局守护"
+                        <TextBlock Text="DesktopLayoutManager v1.0.0 · WinUI 3 (Windows App SDK) · 桌面图标布局守护"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </StackPanel>

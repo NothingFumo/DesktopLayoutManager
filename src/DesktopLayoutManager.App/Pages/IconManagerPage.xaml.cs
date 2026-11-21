@@ -44,8 +44,14 @@ public sealed class IconManagerRow : INotifyPropertyChanged
 /// </summary>
 public sealed partial class IconManagerPage : Page
 {
-    private const string AllFilter = "__all__";
-    private const string UngroupedFilter = "__ungrouped__";
+    private const string AllFilterId = "__all__";
+    private const string UngroupedFilterId = "__ungrouped__";
+
+    /// <summary>分组下拉项：Id 是内部标识，Label 是显示文本（哨兵值不出现在界面上）。</summary>
+    private sealed record GroupFilter(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
     private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     private readonly IconImageService _icons;
@@ -101,31 +107,31 @@ public sealed partial class IconManagerPage : Page
 
     private void RefreshGroupCombo()
     {
-        var current = GroupCombo.SelectedItem as string;
-        GroupCombo.Items.Clear();
-        GroupCombo.Items.Add(AllFilter);
-        GroupCombo.Items.Add(UngroupedFilter);
-        foreach (var group in AppServices.Groups.Groups) GroupCombo.Items.Add(group.Name);
+        var currentId = (GroupCombo.SelectedItem as GroupFilter)?.Id ?? AllFilterId;
+        var filters = new List<GroupFilter> { new(AllFilterId, "全部图标"), new(UngroupedFilterId, "未分组") };
+        filters.AddRange(AppServices.Groups.Groups.Select(g => new GroupFilter(g.Id, g.Name)));
 
-        GroupCombo.SelectedItem = current ?? AllFilter;
+        GroupCombo.Items.Clear();
+        foreach (var filter in filters) GroupCombo.Items.Add(filter);
+        GroupCombo.SelectedItem = filters.FirstOrDefault(f => f.Id == currentId) ?? filters[0];
     }
 
     private string? CurrentGroupId()
     {
-        var selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter || selected == UngroupedFilter) return null;
+        var selected = GroupCombo.SelectedItem as GroupFilter;
+        if (selected == null || selected.Id == AllFilterId || selected.Id == UngroupedFilterId) return null;
 
-        return AppServices.Groups.Groups.FirstOrDefault(g => g.Name == selected)?.Id;
+        return selected.Id;
     }
 
     private bool CurrentFilterIncludes(IconManagerRow row)
     {
-        var selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter) return true;
+        var selected = GroupCombo.SelectedItem as GroupFilter;
+        if (selected == null || selected.Id == AllFilterId) return true;
 
-        if (selected == UngroupedFilter) return row.GroupName.Length == 0;
+        if (selected.Id == UngroupedFilterId) return row.GroupName.Length == 0;
 
-        return row.GroupName == selected;
+        return row.GroupName == selected.Label;
     }
 
     // ---------- 选择 ----------

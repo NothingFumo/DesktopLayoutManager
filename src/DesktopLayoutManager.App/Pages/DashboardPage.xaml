@@ -21,7 +21,7 @@
                 <Button x:Name="UndoButton" Content="撤销上次恢复" Click="Undo_Click" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <ComboBox x:Name="ModeCombo" Width="180" SelectedIndex="0">
+                <ComboBox x:Name="ModeCombo" Width="230" SelectedIndex="0">
                     <ComboBoxItem Tag="extend" Content="切换模式：扩展 extend" />
                     <ComboBoxItem Tag="internal" Content="切换模式：仅电脑屏幕 internal" />
                     <ComboBoxItem Tag="clone" Content="切换模式：复制 clone" />

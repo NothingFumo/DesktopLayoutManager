@@ -23,6 +23,18 @@ public sealed record GuardOptions
 
     /// <summary>自动恢复图标数偏差上限（0-1）。</summary>
     public double MaxCountDeviation { get; init; } = 0.2;
+
+    /// <summary>拓扑未变时是否检测布局漂移（Explorer 重启导致的重排）。</summary>
+    public bool DriftCheckEnabled { get; init; } = true;
+
+    /// <summary>漂移检测间隔（秒）。</summary>
+    public int DriftCheckSeconds { get; init; } = 30;
+
+    /// <summary>触发漂移恢复的最小偏离占比（0-1）；默认 0.8，避免少量手动调整被回滚。</summary>
+    public double DriftThresholdRatio { get; init; } = 0.8;
+
+    /// <summary>触发漂移恢复的最小偏离图标数。</summary>
+    public int DriftMinimumIcons { get; init; } = 5;
 }
 
 /// <summary>
@@ -32,25 +44,30 @@ public sealed record GuardOptions
 /// </summary>
 public sealed class LayoutGuard : IDisposable
 {
-    private readonly DesktopListView _listView;
+    private readonly IDesktopIcons _desktop;
     private readonly object _lock = new();
     private readonly GuardOptions _options;
     private readonly Timer _pollTimer;
-    private readonly LayoutRestoreService _restore;
-    private readonly SnapshotStore _store;
+    private readonly SnapshotRestoreService _restorer;
+    private readonly Func<DisplayMode?> _currentMode;
     private bool _disposed;
-    private string? _lastGridLabel;
 
     private TopologySignature? _lastSignature;
     private bool _running;
 
-    public LayoutGuard(DesktopListView listView, SnapshotStore store, LayoutRestoreService restore,
-        GuardOptions? options = null)
+    // 漂移检测：基线 = 最近一次启动/成功恢复后的实际位置
+    private readonly object _baselineLock = new();
+    private Dictionary<string, (int X, int Y)> _baseline = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _lastDriftCheck = DateTime.MinValue;
+    private int _restoring;
+
+    public LayoutGuard(IDesktopIcons desktop, SnapshotRestoreService restorer,
+        GuardOptions? options = null, Func<DisplayMode?>? currentMode = null)
     {
-        _listView = listView;
-        _store = store;
-        _restore = restore;
+        _desktop = desktop;
+        _restorer = restorer;
         _options = options ?? new GuardOptions();
+        _currentMode = currentMode ?? (() => null);
         _pollTimer = new Timer(_ => Poll(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -88,18 +105,18 @@ public sealed class LayoutGuard : IDisposable
             try
             {
                 _lastSignature = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-                _lastGridLabel = CurrentGridLabel();
+                Rebaseline();
+                _lastDriftCheck = DateTime.UtcNow;
             }
             catch
             {
                 _lastSignature = null;
-                _lastGridLabel = null;
             }
 
             _running = true;
         }
 
-        _pollTimer.Change(TimeSpan.FromSeconds(2), PollInterval);
+        _pollTimer.Change(PollInterval, PollInterval);
         Notify(new GuardNotification($"守护已启动，当前签名 {_lastSignature?.Key ?? "未知"}"));
     }
 
@@ -136,14 +153,19 @@ public sealed class LayoutGuard : IDisposable
             return; // 枚举失败（如拓扑切换瞬间），等待下一轮
         }
 
+        bool changed;
         lock (_lock)
         {
             if (!_running) return;
 
-            var changed = _lastSignature == null || _lastSignature.Key != current.Key;
-            if (!changed && !force) return;
+            changed = GuardPolicy.TopologyChanged(_lastSignature, current);
+            if (changed || force) _lastSignature = current;
+        }
 
-            _lastSignature = current;
+        if (!changed && !force)
+        {
+            MaybeCheckDrift(current);
+            return;
         }
 
         Notify(new GuardNotification($"检测到拓扑变化：{current.Key}"));
@@ -153,6 +175,8 @@ public sealed class LayoutGuard : IDisposable
     /// <summary>等待稳定窗口后执行带保护的自动恢复。</summary>
     private async Task RestoreIfStableAsync(TopologySignature topology)
     {
+        if (Interlocked.Exchange(ref _restoring, 1) != 0) return;
+
         try
         {
             var stableCount = 0;
@@ -163,7 +187,7 @@ public sealed class LayoutGuard : IDisposable
                 int count;
                 try
                 {
-                    count = _listView.ReadIcons().Count;
+                    count = _desktop.ReadIcons().Count;
                 }
                 catch
                 {
@@ -173,7 +197,7 @@ public sealed class LayoutGuard : IDisposable
                 if (count == lastCount && count > 0)
                 {
                     stableCount++;
-                    if (stableCount >= _options.StabilitySamples) break;
+                    if (GuardPolicy.StabilityReached(stableCount, _options.StabilitySamples)) break;
                 }
                 else
                 {
@@ -184,7 +208,7 @@ public sealed class LayoutGuard : IDisposable
                 await Task.Delay(500);
             }
 
-            if (stableCount < _options.StabilitySamples)
+            if (!GuardPolicy.StabilityReached(stableCount, _options.StabilitySamples))
             {
                 Notify(new GuardNotification("拓扑变化后图标数未稳定，已放弃自动恢复", true));
                 return;
@@ -196,49 +220,98 @@ public sealed class LayoutGuard : IDisposable
         {
             Notify(new GuardNotification($"自动恢复异常：{ex.Message}", true));
         }
+        finally
+        {
+            Interlocked.Exchange(ref _restoring, 0);
+        }
     }
 
     /// <summary>网格/签名匹配 + 匹配质量保护的自动恢复。</summary>
     private async Task RestoreWithProtectionAsync(TopologySignature topology)
     {
-        var currentIcons = _listView.ReadIcons();
-        var grid = LayoutCaptureService.InferGrid(currentIcons);
-        var snapshot = _store.FindBestMatch(grid, topology);
-
-        if (snapshot == null)
+        // 与手动切换共用同一选择函数与同一质量门（模式覆盖优先，避免两边选到不同快照）
+        RestorePreparation? preparation;
+        try
         {
-            Notify(new GuardNotification("拓扑已变化，但当前拓扑/网格无可用快照，未恢复"));
+            preparation = _restorer.Prepare(_currentMode());
+        }
+        catch (Exception ex)
+        {
+            Notify(new GuardNotification($"自动恢复准备失败：{ex.Message}", true));
             return;
         }
 
-        var quality = MatchQualityCalculator.Calculate(
-            snapshot.Layout.Icons.Select(i => i.Name).ToList(),
-            currentIcons.Select(i => i.Name).ToList());
-
-        if (!quality.IsAcceptable(_options.MinMatchRatio, _options.MaxCountDeviation))
+        var decision = GuardPolicy.EvaluateRestore(preparation);
+        if (decision.Action != GuardAction.Restore)
         {
-            Notify(new GuardNotification(
-                $"匹配「{snapshot.Name}」质量不足（{quality}），已跳过自动恢复", true));
+            Notify(new GuardNotification(decision.Message, true));
             return;
         }
 
         // 网格未变时（文档实测同网格 0 变化）仍需恢复：位置可能已被 Explorer 重排
-        var result = await Task.Run(() => _restore.Restore(snapshot.Layout));
-        _lastGridLabel = grid.Label;
+        var result = await Task.Run(() => _restorer.Execute(preparation));
+        Rebaseline(); // 恢复后的实际位置成为新基线，避免同一漂移被反复触发
+
+        var extra = result.RetriedCount > 0 ? $"，回读重试 {result.RetriedCount} 个" : "";
+        if (result.ClampedCount > 0) extra += $"，坐标钳制 {result.ClampedCount} 个（超出当前屏幕）";
+        if (result.Unsettled is { Count: > 0 } unsettled)
+            extra += $"，其中 {unsettled.Count} 个未落位（Explorer 未接受）";
+
         Notify(new GuardNotification(
-            $"已自动恢复「{snapshot.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标"));
+            $"已自动恢复「{preparation.Snapshot.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标{extra}"));
     }
 
-    private string? CurrentGridLabel()
+    /// <summary>拓扑未变时的布局漂移检测（低频）；达到阈值才走带保护的恢复流程。</summary>
+    private void MaybeCheckDrift(TopologySignature topology)
     {
+        if (!_options.DriftCheckEnabled) return;
+        if (DateTime.UtcNow - _lastDriftCheck < TimeSpan.FromSeconds(_options.DriftCheckSeconds)) return;
+        _lastDriftCheck = DateTime.UtcNow;
+        if (Interlocked.CompareExchange(ref _restoring, 0, 0) != 0) return;
+
+        IReadOnlyList<DesktopIconHandle> live;
         try
         {
-            return LayoutCaptureService.InferGrid(_listView.ReadIcons()).Label;
+            live = _desktop.ReadIcons();
         }
         catch
         {
-            return null;
+            return; // Explorer 重启中：下一轮再测
         }
+
+        Dictionary<string, (int X, int Y)> baseline;
+        lock (_baselineLock) baseline = new Dictionary<string, (int X, int Y)>(_baseline, StringComparer.OrdinalIgnoreCase);
+        if (baseline.Count == 0)
+        {
+            Rebaseline(live);
+            return;
+        }
+
+        var drifted = LayoutDrift.CountDrifted(live, baseline, out var compared);
+        var decision = GuardPolicy.EvaluateDrift(drifted, compared, _options);
+        if (decision.Action != GuardAction.Restore) return;
+
+        Notify(new GuardNotification(decision.Message));
+        _ = Task.Run(() => RestoreIfStableAsync(topology));
+    }
+
+    private void Rebaseline()
+    {
+        try
+        {
+            Rebaseline(_desktop.ReadIcons());
+        }
+        catch
+        {
+            // 桌面不可读：保持旧基线
+        }
+    }
+
+    private void Rebaseline(IReadOnlyList<DesktopIconHandle> live)
+    {
+        var baseline = new Dictionary<string, (int X, int Y)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var icon in live) baseline[icon.Name] = (icon.X, icon.Y);
+        lock (_baselineLock) _baseline = baseline;
     }
 
     private void Notify(GuardNotification notification)

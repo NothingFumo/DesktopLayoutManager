@@ -1,13 +1,19 @@
 using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.Model;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 
 namespace DesktopLayoutManager.App.Pages;
 
 public sealed partial class DashboardPage : Page
 {
+    /// <summary>概览只放最近 5 条（级别配色 + 重复折叠）；完整历史在守护页。</summary>
+    private sealed record RecentEventRow(string TimeText, string Message, string RepeatText, Brush LevelBrush);
+
     public DashboardPage()
     {
         InitializeComponent();
@@ -33,19 +39,24 @@ public sealed partial class DashboardPage : Page
         var guard = AppServices.Guard;
         if (guard == null) return;
 
-        GuardToggleButton.Content = guard.IsRunning ? "停止守护" : "启动守护";
-        GuardStatusText.Text = guard.IsRunning ? "守护状态：运行中" : "守护状态：已停止";
+        GuardToggleButton.Content = GuardStatusPresenter.ToggleButtonText(guard.IsRunning);
+        GuardStatusText.Text = GuardStatusPresenter.StatusText(guard.IsRunning);
         UndoButton.IsEnabled = AppServices.Undo.Exists;
     }
 
     private void RefreshEvents()
     {
-        RecentEventsList.ItemsSource = AppServices.History.Load()
-            .OrderByDescending(e => e.Time)
-            .Take(10)
-            .Select(e => new { TimeText = e.Time.ToString("HH:mm:ss"), e.Message })
+        var history = AppServices.History.Load();
+        RecentEventsList.ItemsSource = GuardHistoryView.Build(history, max: 5)
+            .Select(r => new RecentEventRow(r.TimeText, r.Message, r.RepeatText,
+                new SolidColorBrush(Color.FromArgb(r.Color.A, r.Color.R, r.Color.G, r.Color.B))))
             .ToList();
-        GuardDetailText.Text = AppServices.History.Load().LastOrDefault()?.Message ?? "尚无事件";
+        GuardDetailText.Text = history.LastOrDefault()?.Message ?? "尚无事件";
+    }
+
+    private void OpenGuardPage_Click(object sender, RoutedEventArgs e)
+    {
+        MainWindow.Current?.NavigateTo("Guard");
     }
 
     private void GuardToggle_Click(object sender, RoutedEventArgs e)
@@ -141,20 +152,9 @@ public sealed partial class DashboardPage : Page
             var switcher = new DisplaySwitcher();
             switcher.Switch(displayMode);
 
-            var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.ListView.ReadIcons();
-            var grid = LayoutCaptureService.InferGrid(icons);
-            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, displayMode);
-            if (matched != null)
-            {
-                var result = AppServices.Restore.Restore(matched.Layout);
-                AppServices.History.Append($"模式切换后恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount}",
-                    GuardEventLevel.Success);
-            }
-            else
-            {
-                AppServices.History.Append("模式切换完成，无匹配快照", GuardEventLevel.Warning);
-            }
+            var attempt = AppServices.RestoreAfterSwitch(displayMode);
+            AppServices.History.Append(attempt.Message,
+                attempt.Accepted ? GuardEventLevel.Success : GuardEventLevel.Warning);
 
             RefreshEvents();
         }

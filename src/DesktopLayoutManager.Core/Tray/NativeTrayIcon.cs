@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.UI.Dispatching;
 
-namespace DesktopLayoutManager.App.Interop;
+namespace DesktopLayoutManager.Core.Tray;
 
 /// <summary>
 ///     Win32 托盘图标（Shell_NotifyIcon），不依赖 WinForms。
@@ -39,7 +38,7 @@ public sealed class NativeTrayIcon : IDisposable
     private const uint MsgTrayCallback = WmUser + 1;
     private readonly ManualResetEvent _ready = new(false);
     private readonly Thread _trayThread;
-    private readonly DispatcherQueue _uiDispatcher;
+    private readonly Action<Action> _dispatchToUi;
 
     private readonly WndProc _wndProc;
 
@@ -54,10 +53,11 @@ public sealed class NativeTrayIcon : IDisposable
     private IntPtr _hWnd;
     private NotifyIconData _nid;
 
-    public NativeTrayIcon()
+    /// <param name="dispatchToUi">把回调投递到 UI 线程（WinUI: DispatcherQueue.TryEnqueue；WPF: Dispatcher.BeginInvoke）。</param>
+    public NativeTrayIcon(Action<Action> dispatchToUi)
     {
-        // UI 线程的 DispatcherQueue：菜单点击回调转发回 UI 线程
-        _uiDispatcher = DispatcherQueue.GetForCurrentThread();
+        // UI 线程投递：菜单点击回调转发回 UI 线程（WinUI/WPF 各传自己的调度器）
+        _dispatchToUi = dispatchToUi;
         _wndProc = WndProcHandler;
         _trayThread = new Thread(TrayThreadMain)
         {
@@ -216,7 +216,9 @@ public sealed class NativeTrayIcon : IDisposable
         _nid.uFlags |= 0x00000010; // NIF_INFO
         _nid.szInfoTitle = title;
         _nid.szInfo = text;
-        _nid.dwInfoFlags = (uint)(isError ? 0x00000003 : 0x00000001); // NIIF_ERROR : NIIF_INFO
+        // NIIF_USER(0x4) + hBalloonIcon：气泡显示应用图标（NIIF_INFO 系统图标在 Win10 可能空白）
+        _nid.dwInfoFlags = 0x4 | (uint)(isError ? 0x00000003 : 0x00000001);
+        _nid.hBalloonIcon = _hIcon;
         Shell_NotifyIconW(NimModify, ref _nid);
         _nid.uFlags &= 0xFFFFFFEFu; // 清 NIF_INFO
     }
@@ -239,7 +241,7 @@ public sealed class NativeTrayIcon : IDisposable
                 // 回调转发回 UI 线程（App 侧可安全操作窗口/页面）
                 var clicked = MenuClicked;
                 var isChecked = item?.IsChecked;
-                _uiDispatcher.TryEnqueue(() => clicked?.Invoke((int)cmd, isChecked));
+                _dispatchToUi(() => clicked?.Invoke((int)cmd, isChecked));
             }
         }
         finally
@@ -307,7 +309,7 @@ public sealed class NativeTrayIcon : IDisposable
             else if (l == WmLButtonUp)
             {
                 var clicked = MenuClicked;
-                _uiDispatcher.TryEnqueue(() => clicked?.Invoke(0, null)); // 主动作
+                _dispatchToUi(() => clicked?.Invoke(0, null)); // 主动作
             }
         }
         else if (msg == WmClose)

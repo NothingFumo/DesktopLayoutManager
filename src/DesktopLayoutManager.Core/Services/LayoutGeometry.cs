@@ -47,6 +47,13 @@ public static class LayoutGeometryCalculator
             icons.Select(i => (double)i.Y).ToList());
     }
 
+    /// <summary>同上，输入为桌面图标句柄（seam 读取结果）。</summary>
+    public static LayoutGeometry FromHandles(IReadOnlyList<DesktopIconHandle> icons)
+    {
+        return FromPositions(icons.Select(i => (double)i.X).ToList(),
+            icons.Select(i => (double)i.Y).ToList());
+    }
+
     private static LayoutGeometry FromPositions(List<double> xs, List<double> ys)
     {
         var distinctX = xs.Distinct().OrderBy(v => v).ToList();

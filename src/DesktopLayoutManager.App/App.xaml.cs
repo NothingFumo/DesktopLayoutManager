@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
-using DesktopLayoutManager.App.Interop;
 using DesktopLayoutManager.Core.Display;
+using DesktopLayoutManager.Core.Cli;
+using DesktopLayoutManager.Core.Shell;
 using DesktopLayoutManager.Core.Guard;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Services;
@@ -19,10 +20,12 @@ public partial class App : Application
     private const int SwHide = 0;
 
     private static List<MenuItem> _trayItems = [];
-    private bool _cleanDisplayCache;
     private IntPtr _originalWndProc;
     private Mutex? _singleInstanceMutex;
     private NativeTrayIcon? _tray;
+
+    /// <summary>「隐藏全部图标」两段式确认：5 秒内再次点击才执行。</summary>
+    private DateTime? _pendingHideAllAt;
     private bool _trayOnly;
 
     private Window? _window;
@@ -62,12 +65,13 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var cmd = Environment.GetCommandLineArgs();
-        _trayOnly = cmd.Contains("--tray");
-        _cleanDisplayCache = cmd.Contains("--clean-display-cache");
+        var plan = StartupFlow.Decide(cmd, CliRunner.Supports(cmd));
+        _trayOnly = plan == StartupPlan.GuiTrayOnly;
 
-        // CLI 命令模式：跳过单实例（与 GUI 无共享写状态），执行后退出，不初始化 UI
-        if (TryRunCli(cmd))
+        // CLI 命令模式：跳过单实例（与 GUI 无共享写状态），执行后退出，不初始化 UI（ADR-0002）
+        if (plan == StartupPlan.CommandLine)
         {
+            CliRunner.TryRun(AppServices.CliServices(), cmd, ShowCleanCacheResult);
             Exit();
             return;
         }
@@ -97,7 +101,8 @@ public partial class App : Application
         }
 
         // 托盘 + 守护
-        _tray = new NativeTrayIcon();
+        _tray = new NativeTrayIcon(action => Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+            .TryEnqueue(() => action()));
         _tray.MenuClicked += OnTrayMenuClicked;
         _tray.SetTooltip("DesktopLayoutManager");
         BuildTrayMenu();
@@ -118,13 +123,6 @@ public partial class App : Application
             SetWindowPos(_windowHandle, IntPtr.Zero, 0, 0, 0, 0, SwpHideWindow);
         }
 
-        if (_cleanDisplayCache)
-        {
-            _window.Close();
-            RunCleanDisplayCache();
-            return;
-        }
-
         // 首启引导
         if (!AppServices.Settings.FirstRunDone && AppServices.SnapshotStore.List().Count == 0)
             _ = ShowFirstRunWizardAsync();
@@ -137,39 +135,10 @@ public partial class App : Application
         return CallWindowProcW(_originalWndProc, hWnd, msg, wParam, lParam);
     }
 
-    /// <summary>
-    ///     命令行命令模式（借鉴 DesktopIconLayout 的 --capture/--restore）：
-    ///     --capture &lt;json&gt; 采集当前布局到文件；--restore &lt;json&gt; 恢复文件中的布局并输出结果。
-    ///     跳过单实例检查：capture 只读、restore 写桌面位置（不改变拓扑，守护不触发），与 GUI 并行安全。
-    /// </summary>
-    private static bool TryRunCli(string[] args)
+    /// <summary>WinExe 无控制台：--clean-display-cache 的结果用消息框反馈（与基线行为一致）。</summary>
+    private static void ShowCleanCacheResult(string message)
     {
-        var i = Array.IndexOf(args, "--capture");
-        if (i >= 0 && i + 1 < args.Length)
-        {
-            var snapshot = AppServices.Capture.Capture($"CLI {DateTime.Now:yyyy-MM-dd HH:mm}");
-            SnapshotStore.SaveToFile(args[i + 1], snapshot);
-            Console.WriteLine($"已采集 {snapshot.Layout.Icons.Count} 个图标 → {args[i + 1]}");
-            return true;
-        }
-
-        i = Array.IndexOf(args, "--restore");
-        if (i >= 0 && i + 1 < args.Length)
-        {
-            var snapshot = SnapshotStore.LoadFromFile(args[i + 1]);
-            if (snapshot == null)
-            {
-                Console.Error.WriteLine($"布局文件无效：{args[i + 1]}");
-                return true;
-            }
-
-            AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
-            var result = AppServices.Restore.Restore(snapshot.Layout);
-            Console.WriteLine($"已恢复 {result.RestoredCount}/{result.CurrentIconCount} 个图标");
-            return true;
-        }
-
-        return false;
+        MessageBoxW(IntPtr.Zero, message, "显示缓存清理", 0x00000040);
     }
 
     private void OnGuardNotified(GuardNotification notification)
@@ -198,44 +167,23 @@ public partial class App : Application
 
     private List<MenuItem> BuildTrayItems()
     {
-        var groupHideItem = new MenuItem { Text = "按组隐藏图标" };
-        groupHideItem.Children.AddRange(BuildGroupHideItems());
-        var items = new List<MenuItem>
-        {
-            new() { Text = "打开主界面" },
-            new() { IsSeparator = true },
-            new() { Text = "采集并保存布局" },
-            new() { Text = "立即恢复上次布局" },
-            new() { Text = "撤销上次恢复", IsChecked = AppServices.Undo.Exists },
-            new()
-            {
-                Text = "切换显示模式", Children =
-                {
-                    new MenuItem { Text = "扩展 extend" },
-                    new MenuItem { Text = "仅电脑屏幕 internal" },
-                    new MenuItem { Text = "复制 clone" },
-                    new MenuItem { Text = "仅第二屏幕 external" }
-                }
-            },
-            new() { IsSeparator = true },
-            new() { Text = "隐藏全部图标" },
-            new() { Text = "显示全部图标" },
-            groupHideItem,
-            new() { IsSeparator = true },
-            new() { Text = "自动守护", IsChecked = AppServices.Guard?.IsRunning == true },
-            new() { Text = "开机自启", IsChecked = AppServices.IsAutoStartEnabled },
-            new() { IsSeparator = true },
-            new() { Text = "退出" }
-        };
-        return items;
+        var model = TrayMenuModel.Build(
+            AppServices.Guard?.IsRunning == true,
+            AppServices.IsAutoStartEnabled,
+            AppServices.Undo.Exists,
+            AppServices.Groups.Groups.Select(g => g.Name).ToList());
+
+        return model.Select(ToMenuItem).ToList();
     }
 
-    private List<MenuItem> BuildGroupHideItems()
+    /// <summary>托盘菜单模型 → 原生 MenuItem（两壳共用同一模型）。</summary>
+    private static MenuItem ToMenuItem(TrayMenuItem item)
     {
-        var items = new List<MenuItem> { new() { Text = "全部" } };
-        foreach (var group in AppServices.Groups.Groups) items.Add(new MenuItem { Text = group.Name });
+        if (item.IsSeparator) return new MenuItem { IsSeparator = true };
 
-        return items;
+        var menu = new MenuItem { Text = item.Text, IsChecked = item.Checked };
+        menu.Children.AddRange(item.Children.Select(ToMenuItem));
+        return menu;
     }
 
     private void OnTrayMenuClicked(int id, bool? isChecked)
@@ -281,8 +229,17 @@ public partial class App : Application
                 SwitchModeFromTray((int)DisplayMode.External);
                 break;
             case "隐藏全部图标":
-                HideIconsFromTray(
-                    AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                if (_pendingHideAllAt is { } pending && (DateTime.Now - pending).TotalSeconds <= 5)
+                {
+                    _pendingHideAllAt = null;
+                    HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                }
+                else
+                {
+                    _pendingHideAllAt = DateTime.Now;
+                    _tray?.ShowBalloon("再次确认", "5 秒内再次点击「隐藏全部图标」才会执行。");
+                }
+
                 break;
             case "显示全部图标":
                 HideIconsFromTray(AppServices.Visibility.Scan().Where(i => i.IsHidden).Select(i => i.FullPath).ToList(),
@@ -413,20 +370,8 @@ public partial class App : Application
         {
             var switcher = new DisplaySwitcher();
             switcher.Switch((DisplayMode)mode);
-            var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.ListView.ReadIcons();
-            var grid = LayoutCaptureService.InferGrid(icons);
-            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, (DisplayMode)mode);
-            if (matched != null)
-            {
-                var result = AppServices.Restore.Restore(matched.Layout);
-                _tray?.ShowBalloon("切换完成",
-                    $"已恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标。");
-            }
-            else
-            {
-                _tray?.ShowBalloon("切换完成", "当前拓扑/网格无匹配快照，未自动恢复。");
-            }
+            var attempt = AppServices.RestoreAfterSwitch((DisplayMode)mode);
+            _tray?.ShowBalloon("切换完成", attempt.Message);
         }
         catch (Exception ex)
         {
@@ -515,29 +460,6 @@ public partial class App : Application
         dialog.Closed += (_, _) => tcs.TrySetResult(false);
         _ = dialog.ShowAsync();
         await tcs.Task;
-    }
-
-    private void RunCleanDisplayCache()
-    {
-        try
-        {
-            var cleaner = new DisplayCacheCleaner
-            {
-                ActivePatterns = DisplayCacheCleaner.DetectActivePatterns().ToArray()
-            };
-            var preview = cleaner.DryRun();
-            var backupDir = AppServices.Backup.CreateBackup();
-            var deleted = cleaner.Clean();
-            MessageBoxW(IntPtr.Zero,
-                $"已删除 {deleted.Count}/{preview.Count} 个缓存条目。\n备份目录：{backupDir}",
-                "清理完成", 0x00000040);
-        }
-        catch (Exception ex)
-        {
-            MessageBoxW(IntPtr.Zero, ex.Message, "清理失败", 0x00000010);
-        }
-
-        Exit();
     }
 
     private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

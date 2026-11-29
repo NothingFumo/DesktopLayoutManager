@@ -61,7 +61,7 @@ public sealed class SnapshotStore
     public string Save(Snapshot snapshot)
     {
         var path = Path.Combine(DirectoryPath,
-            $"snapshot-{snapshot.CreatedAt:yyyyMMdd-HHmmss}-{snapshot.Id[..8]}.json");
+            $"snapshot-{snapshot.CreatedAt:yyyyMMdd-HHmmss}-{snapshot.Id.Substring(0, 8)}.json");
         var json = JsonSerializer.Serialize(snapshot with { SourceFile = path }, JsonOptions);
         File.WriteAllText(path, json);
         return path;
@@ -77,36 +77,6 @@ public sealed class SnapshotStore
         }
 
         return false;
-    }
-
-    /// <summary>按拓扑签名匹配快照；无匹配时返回 null。</summary>
-    public Snapshot? MatchByTopology(TopologySignature topology)
-    {
-        return List().FirstOrDefault(s => s.Topology.Key == topology.Key);
-    }
-
-    /// <summary>
-    ///     自动恢复的最优匹配：模式覆盖 &gt; 网格相同 &gt; 拓扑签名相同。
-    ///     文档实测同网格模式间布局不变（扩展/仅电脑/复制），网格匹配可减少快照矩阵。
-    /// </summary>
-    public Snapshot? FindBestMatch(Grid grid, TopologySignature topology, DisplayMode? currentMode = null)
-    {
-        var snapshots = List();
-
-        if (currentMode != null)
-        {
-            var byOverride = snapshots.FirstOrDefault(s => s.DisplayModeOverride == currentMode);
-            if (byOverride != null) return byOverride;
-        }
-
-        if (grid.Columns > 0 && grid.Rows > 0)
-        {
-            var byGrid = snapshots.FirstOrDefault(s =>
-                s.Layout.Grid.Columns == grid.Columns && s.Layout.Grid.Rows == grid.Rows);
-            if (byGrid != null) return byGrid;
-        }
-
-        return snapshots.FirstOrDefault(s => s.Topology.Key == topology.Key);
     }
 
     private static Snapshot? TryLoad(string path)

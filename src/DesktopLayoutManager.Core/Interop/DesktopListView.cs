@@ -143,12 +143,12 @@ public sealed class DesktopListView
                     Marshal.FreeHGlobal(local);
                 }
 
-                SendMessage(listView, LVM_GETITEMTEXTW, i, remote);
+                SendMessage(listView, LVM_GETITEMTEXTW, new IntPtr(i), remote);
                 var textBuffer = new byte[TextBufferBytes];
                 ReadProcessMemory(process, remoteText, textBuffer, textBuffer.Length, out _);
                 var name = Encoding.Unicode.GetString(textBuffer).Split('\0')[0];
 
-                SendMessage(listView, LVM_GETITEMPOSITION, i, remotePoint);
+                SendMessage(listView, LVM_GETITEMPOSITION, new IntPtr(i), remotePoint);
                 var pointBuffer = new byte[Marshal.SizeOf(typeof(POINT))];
                 ReadProcessMemory(process, remotePoint, pointBuffer, pointBuffer.Length, out _);
 
@@ -171,7 +171,7 @@ public sealed class DesktopListView
     {
         var listView = FindListView();
         var packed = ((long)(y & 0xFFFF) << 16) | (x & 0xFFFF);
-        SendMessage(listView, LVM_SETITEMPOSITION, index, (IntPtr)packed);
+        SendMessage(listView, LVM_SETITEMPOSITION, new IntPtr(index), new IntPtr(packed));
     }
 
     [StructLayout(LayoutKind.Sequential)]

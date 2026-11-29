@@ -10,19 +10,19 @@ namespace DesktopLayoutManager.Core.Services;
 /// </summary>
 public sealed class LayoutCaptureService
 {
-    private readonly DesktopListView _listView;
+    private readonly IDesktopIcons _desktop;
     private readonly ShellBagStore _shellBag;
 
-    public LayoutCaptureService(DesktopListView listView, ShellBagStore shellBag)
+    public LayoutCaptureService(IDesktopIcons desktop, ShellBagStore shellBag)
     {
-        _listView = listView;
+        _desktop = desktop;
         _shellBag = shellBag;
     }
 
     /// <summary>采集当前桌面现场。</summary>
     public Snapshot Capture(string name, bool includeIconLayouts = true)
     {
-        var icons = _listView.ReadIcons();
+        var icons = _desktop.ReadIcons();
         var screens = ScreenProbe.ReadScreens();
         var topology = BuildTopology(screens);
 
@@ -65,7 +65,7 @@ public sealed class LayoutCaptureService
     }
 
     /// <summary>由像素位置推导网格：唯一列数 × 唯一行数。</summary>
-    public static Grid InferGrid(IReadOnlyList<DesktopIcon> icons)
+    public static Grid InferGrid(IReadOnlyList<DesktopIconHandle> icons)
     {
         if (icons.Count == 0) return new Grid(0, 0);
 
@@ -143,8 +143,8 @@ public static class ScreenProbe
     private static int MonitorIndex(string deviceName)
     {
         // 设备名形如 \\.\DISPLAY1；提取序号
-        var last = deviceName.AsSpan().LastIndexOfAny("123456789");
-        return last >= 0 && int.TryParse(deviceName.AsSpan(last, deviceName.Length - last), out var n) ? n - 1 : 0;
+        var last = deviceName.LastIndexOfAny("123456789".ToCharArray());
+        return last >= 0 && int.TryParse(deviceName.Substring(last), out var n) ? n - 1 : 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]

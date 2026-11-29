@@ -34,8 +34,8 @@ public static class NameNormalizer
         if (dot <= 0 || dot >= name.Length - 1) return name;
 
         // 仅白名单扩展名可忽略（"IDA Professional 9.3" 的 ".3" 必须保留）
-        var ext = name[(dot + 1)..];
-        if (KnownExtensions.Contains(ext)) return name[..dot];
+        var ext = name.Substring(dot + 1);
+        if (KnownExtensions.Contains(ext)) return name.Substring(0, dot);
 
         return name;
     }

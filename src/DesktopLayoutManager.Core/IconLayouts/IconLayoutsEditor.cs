@@ -165,7 +165,7 @@ public sealed class IconLayoutsEditor
         var clean = hex.Replace(" ", string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
         if (clean.Length % 2 != 0) throw new FormatException("十六进制长度必须为偶数。");
 
-        var bytes = Convert.FromHexString(clean);
+        var bytes = Compat.ConvertPolyfill.FromHexString(clean);
         var parsed = IconLayoutsParser.Parse(bytes);
         if (parsed.Records.Count == 0) throw new FormatException("编辑后的字节无法解析出任何图标记录，已拒绝写入。");
 
@@ -183,7 +183,7 @@ public sealed class IconLayoutsEditor
     /// <summary>当前字节的十六进制文本（诊断/原始编辑用）。</summary>
     public string ToHex()
     {
-        return Convert.ToHexString(Bytes);
+        return Compat.ConvertPolyfill.ToHexString(Bytes);
     }
 
     private EditorResult Apply(byte[] bytes, string summary)

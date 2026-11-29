@@ -1,48 +1,18 @@
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
-using Windows.Storage.Streams;
+using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Streams;
 
 namespace DesktopLayoutManager.App.Services;
 
 /// <summary>
-///     图标图像服务：提取桌面图标并转 PNG → BitmapImage（按名称缓存）。
-///     提取路径（与桌面显示同源）：
-///     - 系统项（CLSID 路径）：IShellItemImageFactory.GetImage（官方图标接口，正确处理 32bpp alpha）
-///     - 文件/快捷方式：SHGetFileInfo(SHGFI_ICON|EXTRALARGEICON) 取 HICON → DrawIconEx 画到 DIB section
-///     像素统一走 GetDIBits/内存位（GDI+ Icon.ToBitmap 不保留 32bpp alpha，导致图标变黑/失色，已弃用）。
-///     HICON→PNG 在后台线程执行，BitmapImage.SetSource 必须回到 UI 线程。
+///     WinUI 侧图标图像 adapter：提取链在 <see cref="IconPngProvider" />（Core），
+///     这里只做 PNG → BitmapImage 封送与按名称缓存。
 /// </summary>
 public sealed class IconImageService
 {
-    private const uint ShgfiIconExtraLarge = 0x000000102; // SHGFI_ICON | SHGFI_EXTRALARGEICON
-    private const uint ShgfiSysIconIndex = 0x000004000;
-    private const uint IldTransparent = 0x00000001;
-    private const int ShilLarge = 0;
-    private const int IconSize = 48; // 桌面图标≈48px（IconSize 39 × 125%）
-    private const uint SIIGBF_ICONONLY = 0x4;
-    private const uint SIIGBF_BIGGERSIZEOK = 0x1;
-    private const uint DiNormal = 0x3;
-
-    private static readonly Guid IidIShellItemImageFactory = new("BCC18B79-BA16-442F-80C4-8A59C30C463B");
-    private static readonly Guid IidIImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
-
-    /// <summary>
-    ///     显示名（ListView/快照）→ CLSID 路径：快照存的是桌面显示名（"此电脑"），
-    ///     而图标提取需要 CLSID 路径（"::{20D04FE0-…}"）。
-    /// </summary>
-    private static readonly Dictionary<string, string> DisplayNameToClsid = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["此电脑"] = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
-        ["回收站"] = "::{645FF040-5081-101B-9F08-00AA002F954E}",
-        ["控制面板"] = "::{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"
-    };
-
     private readonly Dictionary<string, BitmapImage> _cache = new(StringComparer.OrdinalIgnoreCase);
-
     private readonly DispatcherQueue _dispatcher;
 
     public IconImageService(DispatcherQueue dispatcher)
@@ -50,53 +20,12 @@ public sealed class IconImageService
         _dispatcher = dispatcher;
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref Shfileinfo psfi,
-        uint cbFileInfo, uint uFlags);
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHCreateItemFromParsingName(string pszPath, IntPtr pbc, ref Guid riid,
-        out IntPtr ppv);
-
-    [DllImport("shell32.dll")]
-    private static extern int SHGetImageList(int iImageList, ref Guid riid, out IntPtr ppv);
-
-    [DllImport("comctl32.dll")]
-    private static extern IntPtr ImageList_GetIcon(IntPtr himl, int i, uint flags);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr hIcon);
-
-    [DllImport("user32.dll")]
-    private static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr hIcon, int cx, int cy,
-        uint istepIfAniCur, IntPtr hbrFlickerFreeDraw, uint diFlags);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo pbmi, uint usage,
-        out IntPtr ppvBits, IntPtr hSection, uint offset);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint cLines, IntPtr lpvBits,
-        ref BitmapInfo lpbmi, uint usage);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(IntPtr h);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteDC(IntPtr h);
-
     /// <summary>按名称取图标图像（缓存；取不到时返回 null）。</summary>
     public async Task<BitmapImage?> GetIconAsync(string name)
     {
         if (_cache.TryGetValue(name, out var cached)) return cached;
 
-        var png = await Task.Run(() => ExtractPng(name));
+        var png = await Task.Run(() => IconPngProvider.GetPng(name));
         if (png == null)
         {
             Debug.WriteLine($"[IconImageService] 提取失败: {name}");
@@ -118,7 +47,7 @@ public sealed class IconImageService
 
                 stream.Seek(0);
                 var bmp = new BitmapImage();
-                // 解码异步：等 ImageOpened/ImageFailed 确认结果，失败时返回 null（画布不再显示空图）
+                // 解码异步：等 ImageOpened/ImageFailed 确认结果，失败时返回 null（画布不显示空图）
                 bmp.ImageOpened += (_, _) => tcs.TrySetResult(bmp);
                 bmp.ImageFailed += (_, e) =>
                 {
@@ -142,359 +71,8 @@ public sealed class IconImageService
         return image;
     }
 
-    /// <summary>提取图标并转 PNG 字节（后台线程安全；像素级保留 32bpp alpha）。</summary>
-    private static byte[]? ExtractPng(string name)
-    {
-        try
-        {
-            // 显示名 → CLSID（快照页/图标管理页传显示名；布局编辑页传二进制 CLSID 名）
-            if (DisplayNameToClsid.TryGetValue(name, out var clsidPath)) return SystemItemPng(clsidPath);
-
-            // 统一走 IShellItemImageFactory（对 CLSID/.lnk/.url/文件全类型可靠，
-            // 正确处理 32bpp alpha 与 256px PNG 压缩帧）：
-            if (name.StartsWith("::{", StringComparison.Ordinal)) return SystemItemPng(name);
-
-            var candidates = CandidatePaths(name);
-            foreach (var candidate in candidates)
-            {
-                if (!File.Exists(candidate)) continue;
-
-                // .url：帧解析优先——IShellItemImageFactory 在 MTA 线程对 .url 返回白色图标
-                // （.lnk/普通文件在 MTA 正常，见探针 STA/MTA 对照）
-                if (candidate.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
-                {
-                    var urlPng = UrlIconPng(candidate);
-                    if (urlPng != null) return urlPng;
-                }
-
-                var png = SystemItemPng(candidate);
-                if (png != null) return png;
-            }
-
-            // 回退 1：SHGetFileInfo(EXTRALARGE) HICON → DrawIconEx
-            var fi = new Shfileinfo();
-            foreach (var candidate in candidates)
-                if (SHGetFileInfo(candidate, 0, ref fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiIconExtraLarge) !=
-                    IntPtr.Zero
-                    && fi.hIcon != IntPtr.Zero)
-                    try
-                    {
-                        return HiconToPng(fi.hIcon);
-                    }
-                    finally
-                    {
-                        DestroyIcon(fi.hIcon);
-                    }
-
-            // 兜底：系统图像列表（按扩展名的通用图标）
-            if (SHGetFileInfo(name, 0, ref fi, (uint)Marshal.SizeOf<Shfileinfo>(), ShgfiSysIconIndex) != IntPtr.Zero)
-            {
-                var handle = SystemImageListIcon(fi.iIcon, ShilLarge);
-                if (handle != IntPtr.Zero)
-                    try
-                    {
-                        return HiconToPng(handle);
-                    }
-                    finally
-                    {
-                        DestroyIcon(handle);
-                    }
-            }
-
-            return null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static string[] CandidatePaths(string name)
-    {
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        var common = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
-        return
-        [
-            Path.Combine(desktop, name), Path.Combine(desktop, name + ".lnk"), Path.Combine(desktop, name + ".url"),
-            Path.Combine(common, name), Path.Combine(common, name + ".lnk"), Path.Combine(common, name + ".url")
-        ];
-    }
-
-    /// <summary>系统项（CLSID）：IShellItemImageFactory.GetImage → HBITMAP → GetDIBits 像素 → PNG。</summary>
-    private static byte[]? SystemItemPng(string clsidPath)
-    {
-        var iid = IidIShellItemImageFactory;
-        if (SHCreateItemFromParsingName(clsidPath, IntPtr.Zero, ref iid, out var factory) != 0
-            || factory == IntPtr.Zero)
-            return null;
-
-        try
-        {
-            var getImage = (IShellItemImageFactory)Marshal.GetObjectForIUnknown(factory);
-            var size = new Size { cx = IconSize, cy = IconSize };
-            if (getImage.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, out var hbm) != 0
-                || hbm == IntPtr.Zero)
-                return null;
-
-            try
-            {
-                return HbitmapToPng(hbm);
-            }
-            finally
-            {
-                DeleteObject(hbm);
-            }
-        }
-        finally
-        {
-            Marshal.Release(factory);
-        }
-    }
-
-    /// <summary>
-    ///     .url 快捷方式：解析 IconFile 字段 → 直接读 .ico 帧 → PNG。
-    ///     绕开 SHGetFileInfo HICON 链路：Steam 等图标的 256px PNG 压缩帧在 MTA 线程
-    ///     经 DrawIconEx 绘制会得到白色图标；.ico 帧解析（32bpp 优先 + 8bpp 索引 + AND 掩码）稳定。
-    /// </summary>
-    private static byte[]? UrlIconPng(string urlPath)
-    {
-        string? iconFile = null;
-        foreach (var line in File.ReadAllLines(urlPath))
-            if (line.StartsWith("IconFile=", StringComparison.OrdinalIgnoreCase))
-            {
-                iconFile = line["IconFile=".Length..].Trim();
-                break;
-            }
-
-        if (string.IsNullOrEmpty(iconFile) || !File.Exists(iconFile)) return null;
-
-        try
-        {
-            return IcoFramePng(File.ReadAllBytes(iconFile));
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    ///     .ico 文件帧解析：选 32bpp 优先、其次 8bpp 的最接近 48px 的 BMP 帧，提取像素 → PNG。
-    ///     跳过 256px PNG 压缩帧（w=0/h=0）。
-    /// </summary>
-    private static byte[]? IcoFramePng(byte[] bytes)
-    {
-        if (bytes.Length < 6) return null;
-
-        int count = BitConverter.ToUInt16(bytes, 4);
-        var candidates = new List<(int Score, int Bpp, int Index)>();
-        for (var i = 0; i < count; i++)
-        {
-            var off = 6 + i * 16;
-            int w = bytes[off], h = bytes[off + 1];
-            if (w == 0 || h == 0) continue; // 256px PNG 压缩帧
-
-            var dataOff = BitConverter.ToInt32(bytes, off + 12);
-            if (dataOff + 4 > bytes.Length || bytes[dataOff] != 0x28) continue; // 非 BITMAPINFOHEADER 帧
-
-            int frameBpp = BitConverter.ToUInt16(bytes, dataOff + 14);
-            candidates.Add((Math.Abs(w - IconSize), frameBpp, i));
-        }
-
-        var best = candidates
-            .OrderBy(c => c.Bpp == 32 ? 0 : c.Bpp == 8 ? 1 : 2)
-            .ThenBy(c => c.Score)
-            .FirstOrDefault();
-        if (best.Index == 0 && candidates.Count == 0) return null;
-
-        var boff = 6 + best.Index * 16;
-        var dataOffset = BitConverter.ToInt32(bytes, boff + 12);
-        var headerSize = BitConverter.ToInt32(bytes, dataOffset);
-        if (headerSize < 40) return null;
-
-        var width = BitConverter.ToInt32(bytes, dataOffset + 4);
-        var height = BitConverter.ToInt32(bytes, dataOffset + 8) / 2; // 图标位图高度含 AND 掩码
-        int bpp = BitConverter.ToUInt16(bytes, dataOffset + 14);
-        var pixelStart = dataOffset + headerSize;
-        var stride = (width * bpp + 31) / 32 * 4;
-
-        using var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-        var rect = new Rectangle(0, 0, width, height);
-        var data = bmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        if (bpp == 32)
-        {
-            for (var y = 0; y < height; y++)
-            {
-                var srcRow = pixelStart + (height - 1 - y) * stride; // bottom-up
-                Marshal.Copy(bytes, srcRow, data.Scan0 + y * data.Stride, Math.Min(stride, data.Stride));
-            }
-        }
-        else if (bpp == 8)
-        {
-            var paletteStart = pixelStart;
-            var pixelStart8 = paletteStart + 256 * 4;
-            var maskStride = (width + 31) / 32 * 4;
-            var maskStart = pixelStart8 + stride * height;
-            for (var y = 0; y < height; y++)
-            {
-                var row = height - 1 - y;
-                for (var x = 0; x < width; x++)
-                {
-                    var idx = bytes[pixelStart8 + row * stride + x];
-                    var pal = paletteStart + idx * 4;
-                    byte bb = bytes[pal], gg = bytes[pal + 1], rr = bytes[pal + 2];
-                    var maskByte = maskStart + y * maskStride + x / 8;
-                    var transparent = (bytes[maskByte] & (0x80 >> (x % 8))) != 0;
-                    var argb = ((transparent ? 0 : 255) << 24) | (rr << 16) | (gg << 8) | bb;
-                    Marshal.WriteInt32(data.Scan0 + y * data.Stride + x * 4, argb);
-                }
-            }
-        }
-        else
-        {
-            bmp.UnlockBits(data);
-            return null;
-        }
-
-        bmp.UnlockBits(data);
-        using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
-        return ms.ToArray();
-    }
-
-    /// <summary>HICON → DrawIconEx 画到 32bpp DIB section → PNG（alpha 正确）。</summary>
-    private static byte[]? HiconToPng(IntPtr hIcon)
-    {
-        var dc = CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return null;
-
-        var bi = NewBitmapInfo(IconSize);
-        var dib = CreateDIBSection(dc, ref bi, 0, out var bits, IntPtr.Zero, 0);
-        if (dib == IntPtr.Zero || bits == IntPtr.Zero)
-        {
-            DeleteDC(dc);
-            return null;
-        }
-
-        var old = SelectObject(dc, dib);
-        DrawIconEx(dc, 0, 0, hIcon, IconSize, IconSize, 0, IntPtr.Zero, DiNormal);
-        SelectObject(dc, old);
-        var png = PixelsToPng(bits);
-        DeleteObject(dib);
-        DeleteDC(dc);
-        return png;
-    }
-
-    /// <summary>HBITMAP → GetDIBits 读 32bpp 像素（premultiplied ARGB）→ PNG。</summary>
-    private static byte[]? HbitmapToPng(IntPtr hbm)
-    {
-        var dc = CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return null;
-
-        var bi = NewBitmapInfo(IconSize);
-        var buf = Marshal.AllocHGlobal(IconSize * IconSize * 4);
-        try
-        {
-            if (GetDIBits(dc, hbm, 0, IconSize, buf, ref bi, 0) == IntPtr.Zero) return null;
-
-            return PixelsToPng(buf);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buf);
-            DeleteDC(dc);
-        }
-    }
-
-    private static BitmapInfo NewBitmapInfo(int size)
-    {
-        return new BitmapInfo
-        {
-            bmiHeader = new BitmapInfoHeader
-            {
-                biSize = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
-                biWidth = size,
-                biHeight = -size, // top-down
-                biPlanes = 1,
-                biBitCount = 32,
-                biCompression = 0
-            }
-        };
-    }
-
-    /// <summary>premultiplied BGRA 像素 → PNG 字节（Format32bppPArgb 直包，GDI+ 编码时转 straight alpha）。</summary>
-    private static byte[]? PixelsToPng(IntPtr bits)
-    {
-        using var bitmap = new Bitmap(IconSize, IconSize, IconSize * 4, PixelFormat.Format32bppPArgb, bits);
-        using var ms = new MemoryStream();
-        bitmap.Save(ms, ImageFormat.Png);
-        return ms.ToArray();
-    }
-
-    /// <summary>系统图像列表取图标句柄。</summary>
-    private static IntPtr SystemImageListIcon(int index, int listType)
-    {
-        var iid = IidIImageList;
-        if (SHGetImageList(listType, ref iid, out var list) != 0 || list == IntPtr.Zero) return IntPtr.Zero;
-
-        return ImageList_GetIcon(list, index, IldTransparent);
-    }
-
     public void Clear()
     {
         _cache.Clear();
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct Shfileinfo
-    {
-        public IntPtr hIcon;
-        public int iIcon;
-        public uint dwAttributes;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string szDisplayName;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
-        public string szTypeName;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Size
-    {
-        public int cx;
-        public int cy;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BitmapInfoHeader
-    {
-        public uint biSize;
-        public int biWidth;
-        public int biHeight;
-        public ushort biPlanes;
-        public ushort biBitCount;
-        public uint biCompression;
-        public uint biSizeImage;
-        public int biXPelsPerMeter;
-        public int biYPelsPerMeter;
-        public uint biClrUsed;
-        public uint biClrImportant;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BitmapInfo
-    {
-        public BitmapInfoHeader bmiHeader;
-        public uint bmiColors;
-    }
-
-    [ComImport]
-    [Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellItemImageFactory
-    {
-        [PreserveSig]
-        int GetImage(Size size, uint flags, out IntPtr phbm);
     }
 }

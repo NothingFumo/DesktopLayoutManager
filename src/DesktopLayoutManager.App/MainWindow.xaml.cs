@@ -10,6 +10,21 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = "DesktopLayoutManager - 桌面布局管理";
+        Current = this;
+    }
+
+    /// <summary>当前主窗口（供页面内跳转发起导航）。</summary>
+    public static MainWindow? Current { get; private set; }
+
+    /// <summary>按 Tag 切换导航项（概览 → 守护页「查看全部」等入口使用）。</summary>
+    public void NavigateTo(string tag)
+    {
+        foreach (var item in Nav.MenuItems.OfType<NavigationViewItem>())
+            if (item.Tag as string == tag)
+            {
+                Nav.SelectedItem = item;
+                return;
+            }
     }
 
     private void Nav_Loaded(object sender, RoutedEventArgs e)

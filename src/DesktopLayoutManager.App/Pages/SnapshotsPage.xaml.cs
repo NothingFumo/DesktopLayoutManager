@@ -2,6 +2,7 @@ using Windows.UI;
 using DesktopLayoutManager.App.Controls;
 using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.Model;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,18 +16,23 @@ public sealed partial class SnapshotsPage : Page
     private Snapshot? _current;
     private LayoutGeometry? _geometry;
 
+    /// <summary>上一次拖拽的前后现场（按名称+原像素），供「撤销本次拖拽」精确回退。</summary>
+    private (string Name, int X, int Y)? _lastDrag;
+
     public SnapshotsPage()
     {
         _icons = new IconImageService(DispatcherQueue);
         InitializeComponent();
         PreviewCanvas.IconDropped += OnIconDropped;
         PreviewCanvas.AllowRename = false; // 快照页无改名写回能力，禁用入口
+        PreviewCanvas.AllowDrag = false;   // 预览只读：拖拽不写桌面（按住 Ctrl 可临时放行）
         SizeChanged += (_, _) => PreviewCanvas.FitToView();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         RefreshList();
+        UpdateSelectionState();
     }
 
     private void RefreshList()
@@ -37,8 +43,28 @@ public sealed partial class SnapshotsPage : Page
             $"{s.Layout.Icons.Count} 个图标 · 网格 {s.Layout.Grid.Label} · {s.CreatedAt:yyyy-MM-dd HH:mm}")).ToList();
     }
 
+    /// <summary>选择驱动：未选中快照时禁用依赖所选的操作，并显示预览空态。</summary>
+    private void UpdateSelectionState()
+    {
+        var state = SnapshotActionState.From(SnapshotsList.SelectedItem is SnapshotRow, _lastDrag != null);
+        RestoreButton.IsEnabled = state.CanRestore;
+        ExportButton.IsEnabled = state.CanExport;
+        ScreenshotToggle.IsEnabled = state.CanToggleScreenshot;
+        RevertButton.IsEnabled = state.CanRevertDrag;
+        DeleteButton.IsEnabled = state.CanDelete;
+        PreviewEmpty.Visibility = state.ShowPreviewEmpty ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!state.HasSelection)
+        {
+            _current = null;
+            PreviewCanvas.Clear();
+            ScreenshotImage.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void SnapshotsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        UpdateSelectionState();
         if (SnapshotsList.SelectedItem is not SnapshotRow row) return;
 
         var snapshot = AppServices.SnapshotStore.Load(row.Id);
@@ -50,11 +76,12 @@ public sealed partial class SnapshotsPage : Page
 
     private async Task RenderPreviewAsync(Snapshot snapshot)
     {
+        PreviewEmpty.Visibility = Visibility.Collapsed;
         ScreenshotImage.Visibility = Visibility.Collapsed;
         PreviewCanvas.Visibility = Visibility.Visible;
 
         _geometry = LayoutGeometryCalculator.Calculate(snapshot.Layout);
-        var liveIcons = AppServices.ListView.ReadIcons();
+        var liveIcons = AppServices.Desktop.ReadIcons();
         var liveNames = liveIcons.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         PreviewCanvas.GridColumns = Math.Max(snapshot.Layout.Grid.Columns, 1);
@@ -83,13 +110,14 @@ public sealed partial class SnapshotsPage : Page
         {
             // 目标格 → 真实像素（快照网格几何），按名称定位桌面图标实时生效
             var target = _geometry.CellRect(col, row);
-            var liveIcons = AppServices.ListView.ReadIcons();
+            var liveIcons = AppServices.Desktop.ReadIcons();
             var live = liveIcons.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
             if (live != null)
             {
-                AppServices.ListView.SetPosition(live.Index, (int)target.X, (int)target.Y);
+                _lastDrag = (live.Name, live.X, live.Y); // 记录拖拽前位置，供一键回退
+                AppServices.Desktop.SetPositions([(live.Token, (int)target.X, (int)target.Y)]);
                 AppServices.History.Append($"拖拽调整「{name}」→ 列 {col} 行 {row}");
-                ShowStatus($"已直接修改桌面：「{name}」→ 列 {col} 行 {row}。可点「撤销本次拖拽」回退到快照布局。");
+                ShowStatus($"已直接修改桌面：「{name}」→ 列 {col} 行 {row}。可点「撤销本次拖拽」放回原位。");
             }
         }
         catch (Exception ex)
@@ -183,22 +211,6 @@ public sealed partial class SnapshotsPage : Page
         }
     }
 
-    private void RevertDrag_Click(object sender, RoutedEventArgs e)
-    {
-        if (_current == null) return;
-
-        try
-        {
-            var result = AppServices.Restore.Restore(_current.Layout);
-            AppServices.History.Append($"撤销拖拽：已复位 {result.RestoredCount} 个图标");
-            _ = RenderPreviewAsync(_current);
-        }
-        catch (Exception ex)
-        {
-            AppServices.History.Append($"撤销拖拽失败：{ex.Message}", GuardEventLevel.Error);
-        }
-    }
-
     private void ScreenshotToggle_Click(object sender, RoutedEventArgs e)
     {
         if (ScreenshotToggle.IsChecked == true)
@@ -220,6 +232,38 @@ public sealed partial class SnapshotsPage : Page
         {
             ScreenshotImage.Visibility = Visibility.Collapsed;
             PreviewCanvas.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>撤销上一次拖拽：只把那一个图标放回拖拽前的位置（不影响其它图标）。</summary>
+    private void RevertDrag_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastDrag is not { } undo)
+        {
+            ShowStatus("没有可撤销的拖拽。");
+            return;
+        }
+
+        try
+        {
+            var live = AppServices.Desktop.ReadIcons()
+                .FirstOrDefault(i => string.Equals(i.Name, undo.Name, StringComparison.OrdinalIgnoreCase));
+            if (live == null)
+            {
+                ShowStatus($"桌面上找不到「{undo.Name}」，无法回退。", true);
+                _lastDrag = null;
+                return;
+            }
+
+            AppServices.Desktop.SetPositions([(live.Token, undo.X, undo.Y)]);
+            _lastDrag = null;
+            AppServices.History.Append($"撤销拖拽：「{undo.Name}」回到 ({undo.X}, {undo.Y})");
+            ShowStatus($"已撤销本次拖拽：「{undo.Name}」回到原位置。");
+            if (_current != null) _ = RenderPreviewAsync(_current);
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"撤销拖拽失败：{ex.Message}", true);
         }
     }
 

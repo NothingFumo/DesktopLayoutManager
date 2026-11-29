@@ -54,7 +54,7 @@ public sealed class ShellBagStore
         foreach (var name in key.GetValueNames())
             if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
                 && key.GetValue(name) is byte[] bytes)
-                result[name[prefix.Length..]] = bytes;
+                result[name.Substring(prefix.Length)] = bytes;
 
         return result;
     }

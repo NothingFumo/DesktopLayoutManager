@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Windows.UI;
 using DesktopLayoutManager.App.Services;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -11,7 +12,7 @@ using Microsoft.UI.Xaml.Media;
 namespace DesktopLayoutManager.App.Pages;
 
 /// <summary>图标管理列表行。</summary>
-public sealed class IconManagerRow : INotifyPropertyChanged
+public sealed class IconManagerRow : INotifyPropertyChanged, IIconListRow
 {
     private ImageSource? _icon;
     public string Name { get; init; } = "";
@@ -44,8 +45,15 @@ public sealed class IconManagerRow : INotifyPropertyChanged
 /// </summary>
 public sealed partial class IconManagerPage : Page
 {
-    private const string AllFilter = "__all__";
-    private const string UngroupedFilter = "__ungrouped__";
+    private const string AllFilterId = "__all__";
+    private const string UngroupedFilterId = "__ungrouped__";
+
+    /// <summary>分组下拉项：Id 是内部标识，Label 是显示文本（哨兵值不出现在界面上）。</summary>
+    private sealed record GroupFilter(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+    private readonly IconListState<IconManagerRow> _listState = new();
     private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     private readonly IconImageService _icons;
@@ -62,15 +70,12 @@ public sealed partial class IconManagerPage : Page
 
     private void RefreshAll()
     {
-        Rows.Clear();
         var items = AppServices.Visibility.Scan();
-        var hiddenCount = 0;
+        var rows = new List<IconManagerRow>(items.Count);
         foreach (var item in items)
         {
-            if (item.IsHidden) hiddenCount++;
-
             var groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
-            Rows.Add(new IconManagerRow
+            rows.Add(new IconManagerRow
             {
                 Name = item.Name,
                 FullPath = item.FullPath,
@@ -79,12 +84,28 @@ public sealed partial class IconManagerPage : Page
             });
         }
 
+        _listState.Reset(rows);
+
         // 异步补图标（缓存命中即时，缺失异步加载）
         _ = LoadIconsAsync(items);
 
         RefreshGroupCombo();
-        StatusText.Text = $"共 {items.Count} 个图标 · 隐藏 {hiddenCount} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        ApplyFilter();
     }
+
+    /// <summary>搜索过滤：只影响列表展示，批量操作仍作用于当前可见/选中的行。</summary>
+    private void ApplyFilter()
+    {
+        if (StatusText is null) return; // 初始化期间 TextChanged 先于控件就绪
+
+        _listState.Filter(SearchBox?.Text);
+        Rows.Clear();
+        foreach (var row in _listState.Visible) Rows.Add(row);
+
+        UpdateStatus();
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
     private async Task LoadIconsAsync(IReadOnlyList<IconVisibilityService.DesktopItemInfo> items)
     {
@@ -93,7 +114,7 @@ public sealed partial class IconManagerPage : Page
             var image = await _icons.GetIconAsync(item.Name);
             if (image == null) continue;
 
-            var row = Rows.FirstOrDefault(r =>
+            var row = _listState.All.FirstOrDefault(r =>
                 string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
             if (row != null) row.Icon = image;
         }
@@ -101,31 +122,31 @@ public sealed partial class IconManagerPage : Page
 
     private void RefreshGroupCombo()
     {
-        var current = GroupCombo.SelectedItem as string;
-        GroupCombo.Items.Clear();
-        GroupCombo.Items.Add(AllFilter);
-        GroupCombo.Items.Add(UngroupedFilter);
-        foreach (var group in AppServices.Groups.Groups) GroupCombo.Items.Add(group.Name);
+        var currentId = (GroupCombo.SelectedItem as GroupFilter)?.Id ?? AllFilterId;
+        var filters = new List<GroupFilter> { new(AllFilterId, "全部图标"), new(UngroupedFilterId, "未分组") };
+        filters.AddRange(AppServices.Groups.Groups.Select(g => new GroupFilter(g.Id, g.Name)));
 
-        GroupCombo.SelectedItem = current ?? AllFilter;
+        GroupCombo.Items.Clear();
+        foreach (var filter in filters) GroupCombo.Items.Add(filter);
+        GroupCombo.SelectedItem = filters.FirstOrDefault(f => f.Id == currentId) ?? filters[0];
     }
 
     private string? CurrentGroupId()
     {
-        var selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter || selected == UngroupedFilter) return null;
+        var selected = GroupCombo.SelectedItem as GroupFilter;
+        if (selected == null || selected.Id == AllFilterId || selected.Id == UngroupedFilterId) return null;
 
-        return AppServices.Groups.Groups.FirstOrDefault(g => g.Name == selected)?.Id;
+        return selected.Id;
     }
 
     private bool CurrentFilterIncludes(IconManagerRow row)
     {
-        var selected = GroupCombo.SelectedItem as string;
-        if (selected == null || selected == AllFilter) return true;
+        var selected = GroupCombo.SelectedItem as GroupFilter;
+        if (selected == null || selected.Id == AllFilterId) return true;
 
-        if (selected == UngroupedFilter) return row.GroupName.Length == 0;
+        if (selected.Id == UngroupedFilterId) return row.GroupName.Length == 0;
 
-        return row.GroupName == selected;
+        return row.GroupName == selected.Label;
     }
 
     // ---------- 选择 ----------
@@ -168,8 +189,7 @@ public sealed partial class IconManagerPage : Page
 
     private void UpdateStatus()
     {
-        StatusText.Text =
-            $"共 {Rows.Count} 个图标 · 隐藏 {Rows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        StatusText.Text = _listState.StatusText(IconList.SelectedItems.Count);
     }
 
     // ---------- 显隐操作 ----------

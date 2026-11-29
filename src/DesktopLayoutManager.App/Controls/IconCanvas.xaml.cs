@@ -1,6 +1,7 @@
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
+using DesktopLayoutManager.Core.Canvas;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -42,18 +43,13 @@ public sealed record IconCanvasItem(
 /// </summary>
 public sealed partial class IconCanvas : UserControl
 {
-    private const double NormalCellWidth = 96;
-    private const double NormalCellHeight = 112;
-    private const double CompactCellWidth = 64;
-    private const double CompactCellHeight = 76;
-    private const double MinZoom = 0.4;
-    private const double MaxZoom = 3.0;
     private const double EdgeScrollMargin = 36;
     private const double EdgeScrollStep = 28;
     private Border? _dragBlock;
-    private string? _dragName;
-    private Point _dragStart;
-    private bool _dragging;
+    private readonly DragController _drag = new();
+
+    /// <summary>只读模式下按下的图标名：松手按点击处理（选中），不进入拖拽。</summary>
+    private string? _selectOnly;
 
     private IReadOnlyList<IconCanvasItem>? _items;
     private IconCanvasMode _mode = IconCanvasMode.Normal;
@@ -66,6 +62,12 @@ public sealed partial class IconCanvas : UserControl
 
     /// <summary>是否允许双击行内改名（快照页无写回能力，设为 false 禁用入口）。</summary>
     public bool AllowRename { get; set; } = true;
+
+    /// <summary>
+    ///     是否允许拖拽。快照页设为 false 时预览只读：
+    ///     拖拽不会改桌面，仅点击选中；按住 Ctrl 可临时放行。
+    /// </summary>
+    public bool AllowDrag { get; set; } = true;
 
     public int GridColumns { get; set; } = 1;
 
@@ -94,17 +96,15 @@ public sealed partial class IconCanvas : UserControl
         }
     }
 
-    private double CellWidth => _mode == IconCanvasMode.Compact ? CompactCellWidth : NormalCellWidth;
-    private double CellHeight => _mode == IconCanvasMode.Compact ? CompactCellHeight : NormalCellHeight;
-    private double IconSize => UseRealGeometry ? 40 : _mode == IconCanvasMode.Compact ? 32 : 40;
+    /// <summary>几何/尺寸规则唯一定义处（Core）。</summary>
+    private CanvasGeometry Geometry => new(RealGeometry,
+        _mode == IconCanvasMode.Compact ? CanvasDensity.Compact : CanvasDensity.Normal);
 
     private bool UseRealGeometry => RealGeometry != null;
 
-    private (double W, double H) BlockSize => RealGeometry != null
-        ? (Math.Max(RealGeometry.CellWidth - 8, 24), Math.Max(RealGeometry.CellHeight - 8, 24))
-        : (CellWidth - 8, CellHeight - 8);
+    private (double W, double H) BlockSize => Geometry.BlockSize;
 
-    private double BlockFontSize => UseRealGeometry ? 11 : _mode == IconCanvasMode.Compact ? 9 : 11;
+    private double BlockFontSize => Geometry.FontSize;
 
     /// <summary>当前缩放系数。</summary>
     public double ZoomFactor
@@ -112,7 +112,7 @@ public sealed partial class IconCanvas : UserControl
         get => _zoomFactor;
         set
         {
-            _zoomFactor = Math.Clamp(value, MinZoom, MaxZoom);
+            _zoomFactor = CanvasGeometry.ClampZoom(value);
             Zoom.ScaleX = _zoomFactor;
             Zoom.ScaleY = _zoomFactor;
         }
@@ -142,16 +142,7 @@ public sealed partial class IconCanvas : UserControl
     }
 
     /// <summary>图标块在画布上的位置（真实几何时按像素原点+步长；否则按网格）。</summary>
-    private (double X, double Y) BlockPosition(int col, int row)
-    {
-        if (RealGeometry is { } g)
-        {
-            var r = g.CellRect(col, row);
-            return (8 + r.X, 8 + r.Y);
-        }
-
-        return (8 + col * CellWidth + 4, 8 + row * CellHeight + 4);
-    }
+    private (double X, double Y) BlockPosition(int col, int row) => Geometry.BlockPosition(col, row);
 
     /// <summary>重新渲染（数据变更后调用）。</summary>
     public void Rebuild(IReadOnlyList<IconCanvasItem> items)
@@ -160,12 +151,7 @@ public sealed partial class IconCanvas : UserControl
         Root.Children.Clear();
         _dragBlock = null;
 
-        var contentW = UseRealGeometry
-            ? 8 + GridColumns * Math.Max(RealGeometry!.CellWidth, 1) + 16
-            : GridColumns * CellWidth + 16;
-        var contentH = UseRealGeometry
-            ? 8 + GridRows * Math.Max(RealGeometry!.CellHeight, 1) + 16
-            : GridRows * CellHeight + 16;
+        var (contentW, contentH) = Geometry.ContentSize(GridColumns, GridRows);
         Root.Width = Math.Max(contentW, 400);
         Root.Height = Math.Max(contentH, 300);
 
@@ -179,7 +165,7 @@ public sealed partial class IconCanvas : UserControl
             {
                 Width = bw,
                 Height = bh,
-                Stroke = new SolidColorBrush(Color.FromArgb(36, 128, 128, 128)),
+                Stroke = new SolidColorBrush(ToColor(BlockPalette.GridCellStroke)),
                 StrokeThickness = 1,
                 RadiusX = 6,
                 RadiusY = 6
@@ -230,8 +216,8 @@ public sealed partial class IconCanvas : UserControl
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var image = new Image
         {
-            Width = IconSize,
-            Height = IconSize,
+            Width = Geometry.IconSize,
+            Height = Geometry.IconSize,
             Source = item.Icon,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
@@ -278,32 +264,14 @@ public sealed partial class IconCanvas : UserControl
 
     private static Color BackgroundColor(IconCanvasItem item, bool selected)
     {
-        if (selected) return Color.FromArgb(64, 0, 120, 212);
-
-        if (item.IsHidden) return Color.FromArgb(40, 128, 128, 128); // 隐藏：灰色
-
-        if (item.IsDirty) return Color.FromArgb(48, 200, 130, 0);
-
-        if (item.IsMissing) return Color.FromArgb(40, 200, 60, 60);
-
-        return item.OutOfSync
-            ? Color.FromArgb(44, 140, 90, 210)
-            : Color.FromArgb(24, 0, 120, 212);
+        return ToColor(BlockPalette.Background(selected, item.IsHidden, item.IsDirty, item.IsMissing, item.OutOfSync));
     }
+
+    private static Color ToColor(DesktopLayoutManager.Core.Model.Argb c) => Color.FromArgb(c.A, c.R, c.G, c.B);
 
     private static Color BorderColor(IconCanvasItem item, bool selected)
     {
-        if (selected) return Color.FromArgb(255, 0, 120, 212);
-
-        if (item.IsHidden) return Color.FromArgb(200, 150, 150, 150);
-
-        if (item.IsDirty) return Color.FromArgb(220, 200, 130, 0);
-
-        if (item.IsMissing) return Color.FromArgb(200, 200, 60, 60);
-
-        return item.OutOfSync
-            ? Color.FromArgb(220, 140, 90, 210)
-            : Color.FromArgb(140, 0, 120, 212);
+        return ToColor(BlockPalette.Border(selected, item.IsHidden, item.IsDirty, item.IsMissing, item.OutOfSync));
     }
 
     // ---------- 拖拽（仿 Windows 桌面：图标本体半透明跟手，松开吸附目标格）----------
@@ -311,10 +279,19 @@ public sealed partial class IconCanvas : UserControl
     private void Block_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         if (sender is not Border block || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (block.Tag is not string name) return;
 
-        _dragName = block.Tag as string;
-        _dragStart = e.GetCurrentPoint(Root).Position;
-        _dragging = false;
+        if (!AllowDrag && !e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control))
+        {
+            _selectOnly = name; // 只读预览：按下只记名字，松手当点击
+            _dragBlock = block;
+            block.CapturePointer(e.Pointer);
+            e.Handled = true;
+            return;
+        }
+
+        var pos = e.GetCurrentPoint(Root).Position;
+        _drag.Begin(name, pos.X, pos.Y);
         _dragBlock = block;
 
         block.CapturePointer(e.Pointer);
@@ -323,17 +300,15 @@ public sealed partial class IconCanvas : UserControl
 
     private void Block_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_dragBlock == null || _dragName == null) return;
+        if (_dragBlock == null || _drag.Phase == DragPhase.Idle) return;
 
         var point = e.GetCurrentPoint(Root).Position;
-        var distance = Math.Sqrt(Math.Pow(point.X - _dragStart.X, 2) + Math.Pow(point.Y - _dragStart.Y, 2));
 
-        // 超过阈值进入拖拽：图标本体半透明并跟随指针（Windows 桌面效果）
-        if (!_dragging)
+        // 越过阈值才进入拖拽：图标本体半透明并跟随指针（Windows 桌面效果）
+        if (_drag.Phase == DragPhase.Pending)
         {
-            if (distance < 8) return;
+            if (!_drag.Move(point.X, point.Y)) return;
 
-            _dragging = true;
             _dragBlock.Opacity = 0.55;
             Canvas.SetZIndex(_dragBlock, 100);
         }
@@ -358,30 +333,32 @@ public sealed partial class IconCanvas : UserControl
 
     private void Block_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (_dragName != null)
+        if (_selectOnly is { } only)
         {
-            if (_dragging)
-            {
-                // 拖拽：松开吸附目标格（未命中格则页面刷新后回原位）
-                var point = e.GetCurrentPoint(Root).Position;
-                var cell = CellAt(point.X, point.Y);
-                if (cell != null)
-                {
-                    var alt = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu);
-                    if (alt)
-                        IconSwapRequested?.Invoke(_dragName, cell.Value.Col, cell.Value.Row);
-                    else
-                        IconDropped?.Invoke(_dragName, cell.Value.Col, cell.Value.Row);
-                }
-            }
-            else
-            {
-                // 点击：选中（此时手势已结束，Rebuild 安全）
-                Select(_dragName);
-            }
+            _selectOnly = null;
+            FinishDrag(sender);
+            Select(only);
+            e.Handled = true;
+            return;
         }
 
+        var point = e.GetCurrentPoint(Root).Position;
+        var alt = e.KeyModifiers.HasFlag(VirtualKeyModifiers.Menu);
+        var outcome = _drag.End(point.X, point.Y, alt, Geometry, GridColumns, GridRows);
+        var wasClick = _drag.WasClick;
+        var clickedName = outcome?.Name;
+
         FinishDrag(sender);
+
+        if (outcome is { Column: { } col, Row: { } row })
+        {
+            if (outcome.IsSwap) IconSwapRequested?.Invoke(outcome.Name, col, row);
+            else IconDropped?.Invoke(outcome.Name, col, row);
+        }
+        else if (wasClick && clickedName != null)
+        {
+            Select(clickedName); // 点击 = 选中（手势已结束，Rebuild 安全）
+        }
     }
 
     private void Block_PointerCanceled(object sender, PointerRoutedEventArgs e)
@@ -399,21 +376,12 @@ public sealed partial class IconCanvas : UserControl
             Canvas.SetZIndex(_dragBlock, 0);
         }
 
+        _drag.Cancel();
         _dragBlock = null;
-        _dragName = null;
-        _dragging = false;
+        _selectOnly = null;
     }
 
-    private (int Col, int Row)? CellAt(double x, double y)
-    {
-        if (RealGeometry is { } g) return g.CellAt(x - 8, y - 8, GridColumns, GridRows);
-
-        var col = (int)Math.Floor((x - 8) / CellWidth);
-        var row = (int)Math.Floor((y - 8) / CellHeight);
-        if (col < 0 || col >= GridColumns || row < 0 || row >= GridRows) return null;
-
-        return (col, row);
-    }
+    private (int Col, int Row)? CellAt(double x, double y) => Geometry.CellAt(x, y, GridColumns, GridRows);
 
     // ---------- 选择 ----------
 
@@ -476,13 +444,8 @@ public sealed partial class IconCanvas : UserControl
     /// <summary>适配视口（在布局完成后调用）。</summary>
     public void FitToView()
     {
-        var viewW = Scroller.ViewportWidth;
-        var viewH = Scroller.ViewportHeight;
-        var contentW = Math.Max(Root.Width, 1);
-        var contentH = Math.Max(Root.Height, 1);
-        if (viewW <= 0 || viewH <= 0) return;
-
-        ZoomFactor = Math.Min(viewW / contentW, viewH / contentH);
+        ZoomFactor = CanvasGeometry.FitZoom(Scroller.ViewportWidth, Scroller.ViewportHeight,
+            Root.Width, Root.Height);
     }
 
     /// <summary>清除（数据为空时）。</summary>

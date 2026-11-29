@@ -31,9 +31,7 @@ public partial class IconsView : UserControl
         }
 
         public string StateText => IsHidden ? "已隐藏" : "";
-        public Brush StateColor => IsHidden
-            ? new SolidColorBrush(Color.FromRgb(150, 150, 150))
-            : new SolidColorBrush(Color.FromRgb(16, 124, 16));
+        public Brush StateColor => IsHidden ? ThemeBrushes.Secondary : ThemeBrushes.Success;
 
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
@@ -381,7 +379,6 @@ public partial class IconsView : UserControl
     private void ShowStatus(string text, bool isError = false)
     {
         StatusText.Text = text;
-        StatusText.Foreground = new SolidColorBrush(
-            isError ? Color.FromRgb(200, 60, 60) : Color.FromRgb(16, 124, 16));
+        StatusText.Foreground = isError ? ThemeBrushes.Error : ThemeBrushes.Success;
     }
 }

@@ -240,7 +240,6 @@ public partial class HexEditorView : UserControl
     private void ShowStatus(string text, bool isError = false)
     {
         StatusText.Text = text;
-        StatusText.Foreground = new SolidColorBrush(
-            isError ? Color.FromRgb(200, 60, 60) : Color.FromRgb(16, 124, 16));
+        StatusText.Foreground = isError ? ThemeBrushes.Error : ThemeBrushes.Success;
     }
 }

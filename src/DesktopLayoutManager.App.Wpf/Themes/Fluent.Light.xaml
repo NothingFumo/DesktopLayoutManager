@@ -1,0 +1,24 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        WinUI 3 / Fluent 2 浅色刷子（取值对照 Fluent 2 设计令牌）。
+        仅承载本应用自绘的内容（窗口背景、卡片、画布、次级文字）；
+        ModernWpf 控件自身的主题由 ThemeManager 负责。
+    -->
+    <SolidColorBrush x:Key="App.Background" Color="#F3F3F3" />
+    <SolidColorBrush x:Key="Card.Background" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="Card.Stroke" Color="#0F000000" />
+    <SolidColorBrush x:Key="Canvas.Background" Color="#F7F7F7" />
+
+    <SolidColorBrush x:Key="Text.Primary" Color="#E4000000" />
+    <SolidColorBrush x:Key="Text.Secondary" Color="#9E000000" />
+    <SolidColorBrush x:Key="Text.Tertiary" Color="#72000000" />
+    <SolidColorBrush x:Key="Text.Success" Color="#0F7B0F" />
+    <SolidColorBrush x:Key="Text.Caution" Color="#9D5D00" />
+    <SolidColorBrush x:Key="Text.Error" Color="#C42B1C" />
+    <SolidColorBrush x:Key="Text.Accent" Color="#005FB8" />
+
+    <SolidColorBrush x:Key="Nav.Hover" Color="#09000000" />
+    <SolidColorBrush x:Key="Nav.Selected" Color="#09000000" />
+    <SolidColorBrush x:Key="Nav.Indicator" Color="#0078D4" />
+</ResourceDictionary>

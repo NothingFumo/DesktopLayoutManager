@@ -54,7 +54,7 @@ public partial class DashboardView : UserControl
         var history = AppServices.History.Load();
         RecentEventsList.ItemsSource = GuardHistoryView.Build(history, max: 5)
             .Select(r => new RecentEventRow(r.TimeText, r.Message, r.RepeatText,
-                new SolidColorBrush(Color.FromArgb(r.Color.A, r.Color.R, r.Color.G, r.Color.B))))
+                ThemeBrushes.ForLevel(r.Level)))
             .ToList();
         GuardDetailText.Text = history.LastOrDefault()?.Message ?? "尚无事件";
     }

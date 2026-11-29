@@ -79,16 +79,8 @@ public partial class SettingsView : UserControl
         RefreshBackupInfo();
     }
 
-    public static void ApplyTheme(string theme)
-    {
-        // ModernWpf 官方主题 API
-        ModernWpf.ThemeManager.Current.ApplicationTheme = theme switch
-        {
-            "Light" => ModernWpf.ApplicationTheme.Light,
-            "Dark" => ModernWpf.ApplicationTheme.Dark,
-            _ => null // 跟随系统
-        };
-    }
+    /// <summary>主题即时生效：ModernWpf 控件主题 + 本应用自绘刷子（App.ApplyTheme 统一处理）。</summary>
+    public static void ApplyTheme(string theme) => App.ApplyTheme(theme);
 
     /// <summary>主题单选即时生效并持久化。</summary>
     private void Theme_Changed(object sender, RoutedEventArgs e)

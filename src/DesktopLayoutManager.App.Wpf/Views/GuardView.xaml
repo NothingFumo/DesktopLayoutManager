@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Loaded="OnLoaded">
-    <Grid Margin="16">
+    <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -10,43 +10,44 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" BorderBrush="#FFD0D0D0" BorderThickness="1" CornerRadius="8" Padding="14">
+        <Border Grid.Row="0" Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Stroke}"
+                BorderThickness="1" CornerRadius="8" Padding="20">
             <StackPanel>
                 <TextBlock Text="守护参数（保存后立即生效，运行中自动重启）" FontWeight="SemiBold"/>
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                     <StackPanel>
-                        <TextBlock Text="稳定采样次数"/>
-                        <TextBox x:Name="SamplesBox" Width="80" Height="26" Margin="0,4,0,0"/>
+                        <TextBlock Text="稳定采样次数" FontSize="12" Foreground="{DynamicResource Text.Secondary}"/>
+                        <TextBox x:Name="SamplesBox" Width="88" Margin="0,6,0,0"/>
                     </StackPanel>
                     <StackPanel Margin="12,0,0,0">
-                        <TextBlock Text="超时（秒）"/>
-                        <TextBox x:Name="TimeoutBox" Width="80" Height="26" Margin="0,4,0,0"/>
+                        <TextBlock Text="超时（秒）" FontSize="12" Foreground="{DynamicResource Text.Secondary}"/>
+                        <TextBox x:Name="TimeoutBox" Width="88" Margin="0,6,0,0"/>
                     </StackPanel>
                     <StackPanel Margin="12,0,0,0">
-                        <TextBlock Text="匹配质量下限"/>
-                        <TextBox x:Name="RatioBox" Width="80" Height="26" Margin="0,4,0,0"/>
+                        <TextBlock Text="匹配质量下限" FontSize="12" Foreground="{DynamicResource Text.Secondary}"/>
+                        <TextBox x:Name="RatioBox" Width="88" Margin="0,6,0,0"/>
                     </StackPanel>
                     <StackPanel Margin="12,0,0,0">
-                        <TextBlock Text="数量偏差上限"/>
-                        <TextBox x:Name="DeviationBox" Width="80" Height="26" Margin="0,4,0,0"/>
+                        <TextBlock Text="数量偏差上限" FontSize="12" Foreground="{DynamicResource Text.Secondary}"/>
+                        <TextBox x:Name="DeviationBox" Width="88" Margin="0,6,0,0"/>
                     </StackPanel>
                     <StackPanel Margin="12,0,0,0">
-                        <TextBlock Text="轮询间隔（秒）"/>
-                        <TextBox x:Name="PollBox" Width="80" Height="26" Margin="0,4,0,0"/>
+                        <TextBlock Text="轮询间隔（秒）" FontSize="12" Foreground="{DynamicResource Text.Secondary}"/>
+                        <TextBox x:Name="PollBox" Width="88" Margin="0,6,0,0"/>
                     </StackPanel>
                     <StackPanel Margin="12,0,0,0">
-                        <TextBlock Text="漂移阈值（%）"/>
-                        <TextBox x:Name="DriftRatioBox" Width="80" Height="26" Margin="0,4,0,0"/>
+                        <TextBlock Text="漂移阈值（%）" FontSize="12" Foreground="{DynamicResource Text.Secondary}"/>
+                        <TextBox x:Name="DriftRatioBox" Width="88" Margin="0,6,0,0"/>
                     </StackPanel>
-                    <Button Content="保存参数" Padding="14,6" Margin="16,0,0,0" VerticalAlignment="Bottom" Click="SaveParams_Click"/>
-                    <Button Content="清空历史" Padding="14,6" Margin="8,0,0,0" VerticalAlignment="Bottom" Click="ClearHistory_Click"/>
+                    <Button Content="保存参数" Style="{StaticResource AccentButtonStyle}" Margin="16,0,0,0" VerticalAlignment="Bottom" Click="SaveParams_Click"/>
+                    <Button Content="清空历史" Margin="8,0,0,0" VerticalAlignment="Bottom" Click="ClearHistory_Click"/>
                 </StackPanel>
-                <CheckBox x:Name="DriftCheckBox" Margin="0,10,0,0"
+                <CheckBox x:Name="DriftCheckBox" Margin="0,12,0,0"
                           Content="拓扑不变时也检测布局漂移（Explorer 重启后自动恢复；大面积手动整理可能被回滚）"/>
             </StackPanel>
         </Border>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,4">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,16,0,8">
             <TextBlock Text="守护事件历史（最近 100 条，连续重复已折叠）" FontWeight="SemiBold" VerticalAlignment="Center"/>
             <ComboBox x:Name="LevelFilterCombo" Width="120" Margin="10,0,0,0" SelectedIndex="0"
                       SelectionChanged="LevelFilter_Changed">
@@ -61,15 +62,15 @@
             <ListView.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal" Margin="2">
-                        <TextBlock Text="{Binding TimeText}" Foreground="#FF8A8A8A" Margin="0,0,10,0"/>
+                        <TextBlock Text="{Binding TimeText}" Foreground="{DynamicResource Text.Secondary}" Margin="0,0,10,0"/>
                         <TextBlock Text="{Binding LevelText}" FontWeight="SemiBold" Foreground="{Binding LevelBrush}" Margin="0,0,10,0"/>
                         <TextBlock Text="{Binding Message}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding RepeatText}" Foreground="#FF8A8A8A" Margin="8,0,0,0"/>
+                        <TextBlock Text="{Binding RepeatText}" Foreground="{DynamicResource Text.Secondary}" Margin="8,0,0,0"/>
                     </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
 
-        <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#FF107C10" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="{DynamicResource Text.Success}" TextWrapping="Wrap"/>
     </Grid>
 </UserControl>

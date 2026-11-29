@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:DesktopLayoutManager.App.Wpf.Controls"
              Loaded="OnLoaded">
-    <Grid Margin="12">
+    <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -13,7 +13,9 @@
 
         <!-- 工具栏 1：采集 -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-            <TextBox x:Name="SnapshotNameBox" Width="220" ToolTip="快照名称（留空用时间戳）"/>
+            <TextBox x:Name="SnapshotNameBox" Width="220"
+                     controls:TextBoxPlaceholder.Text="快照名称（留空用时间戳）"
+                     ToolTip="快照名称（留空用时间戳）"/>
             <ComboBox x:Name="ModeOverrideCombo" Width="190" Margin="8,0,0,0" SelectedIndex="0">
                 <ComboBoxItem Content="模式覆盖：无" Tag=""/>
                 <ComboBoxItem Content="模式覆盖：扩展" Tag="extend"/>
@@ -21,18 +23,18 @@
                 <ComboBoxItem Content="模式覆盖：复制" Tag="clone"/>
                 <ComboBoxItem Content="模式覆盖：仅第二屏幕" Tag="external"/>
             </ComboBox>
-            <Button Content="采集并保存" Padding="10,4" Margin="8,0,0,0" Click="Capture_Click"/>
+            <Button Content="采集并保存" Style="{StaticResource AccentButtonStyle}" Margin="8,0,0,0" Click="Capture_Click"/>
         </StackPanel>
 
         <!-- 工具栏 2：针对所选快照的操作（未选中时禁用） -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
-            <Button x:Name="RestoreButton" Content="恢复所选" Padding="10,4" Click="Restore_Click" IsEnabled="False"
+            <Button x:Name="RestoreButton" Content="恢复所选" Click="Restore_Click" IsEnabled="False"
                     ToolTip="恢复所选快照的布局（画布上的拖拽也会一并回退）"/>
-            <Button x:Name="ExportButton" Content="导出为文档格式" Padding="10,4" Margin="8,0,0,0" Click="Export_Click" IsEnabled="False"/>
+            <Button x:Name="ExportButton" Content="导出为文档格式" Margin="8,0,0,0" Click="Export_Click" IsEnabled="False"/>
             <ToggleButton x:Name="ScreenshotToggle" Content="截图对照" Margin="8,0,0,0" Click="ScreenshotToggle_Click" IsEnabled="False"/>
-            <Button x:Name="RevertButton" Content="撤销本次拖拽" Padding="10,4" Margin="8,0,0,0" Click="RevertDrag_Click" IsEnabled="False"
+            <Button x:Name="RevertButton" Content="撤销本次拖拽" Margin="8,0,0,0" Click="RevertDrag_Click" IsEnabled="False"
                     ToolTip="把上一次拖拽的图标放回拖拽前的位置"/>
-            <Button x:Name="DeleteButton" Content="删除" Padding="10,4" Margin="8,0,0,0" Click="Delete_Click" IsEnabled="False"/>
+            <Button x:Name="DeleteButton" Content="删除" Margin="8,0,0,0" Click="Delete_Click" IsEnabled="False"/>
         </StackPanel>
 
         <Grid Grid.Row="2">
@@ -46,7 +48,7 @@
                     <DataTemplate>
                         <StackPanel Margin="2">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                            <TextBlock Text="{Binding Detail}" Foreground="#FF8A8A8A"/>
+                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Text.Secondary}"/>
                         </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -56,10 +58,10 @@
                 <controls:IconCanvas x:Name="PreviewCanvas" AllowRename="False"/>
                 <Image x:Name="ScreenshotImage" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                 <TextBlock x:Name="PreviewEmpty" Text="选择左侧快照查看画布预览"
-                           Foreground="#FF8A8A8A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                           Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
         </Grid>
 
-        <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#FF107C10" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="{DynamicResource Text.Success}" TextWrapping="Wrap"/>
     </Grid>
 </UserControl>

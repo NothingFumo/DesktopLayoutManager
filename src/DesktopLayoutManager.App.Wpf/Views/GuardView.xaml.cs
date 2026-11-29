@@ -33,7 +33,7 @@ public partial class GuardView : UserControl
 
         HistoryList.ItemsSource = GuardHistoryView.Build(AppServices.History.Load(), filter)
             .Select(r => new HistoryRow(r.TimeText, r.LevelText, r.Message, r.RepeatText,
-                new SolidColorBrush(Color.FromArgb(r.Color.A, r.Color.R, r.Color.G, r.Color.B))))
+                ThemeBrushes.ForLevel(r.Level)))
             .ToList();
     }
 

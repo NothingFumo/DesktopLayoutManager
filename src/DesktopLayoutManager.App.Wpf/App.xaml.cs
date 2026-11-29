@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Microsoft.Win32;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -50,7 +51,11 @@ public partial class App : Application
 
         _window = new MainWindow();
         RootElement = _window.Content as FrameworkElement;
+        ApplyTheme(AppServices.Settings.Theme);
         _window.Show();
+
+        // 跟随系统：系统明暗切换时同步刷新自绘刷子（控件由 ModernWpf 自行跟随）
+        SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
 
         // 托盘 + 守护
         _tray = new NativeTrayIcon(action => Dispatcher.BeginInvoke(action));
@@ -108,9 +113,65 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
         AppServices.Guard?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
+    }
+
+    private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color &&
+            AppServices.Settings.Theme == "Default")
+        {
+            Dispatcher.BeginInvoke(new Action(() => ApplyTheme("Default")));
+        }
+    }
+
+    /// <summary>应用主题：ModernWpf 控件主题 + 本应用自绘刷子字典（索引 0 整体替换）。</summary>
+    public static void ApplyTheme(string theme)
+    {
+        bool dark = theme == "Dark" || (theme != "Light" && IsSystemDarkTheme());
+
+        var dictionaries = Current.Resources.MergedDictionaries;
+        var themeDictionary = new ResourceDictionary
+        {
+            Source = new Uri(dark ? "Themes/Fluent.Dark.xaml" : "Themes/Fluent.Light.xaml", UriKind.Relative)
+        };
+        // 清掉所有旧的主题刷子字典（App.xaml 的默认浅色与历史替换），再插入当前主题
+        for (var i = dictionaries.Count - 1; i >= 0; i--)
+        {
+            if (dictionaries[i].Source?.OriginalString.Contains("Themes/Fluent.") == true)
+            {
+                dictionaries.RemoveAt(i);
+            }
+        }
+
+        dictionaries.Insert(0, themeDictionary);
+
+        ModernWpf.ThemeManager.Current.ApplicationTheme = theme switch
+        {
+            "Light" => ModernWpf.ApplicationTheme.Light,
+            "Dark" => ModernWpf.ApplicationTheme.Dark,
+            _ => null
+        };
+
+        // Win10：标题栏跟随明暗（DwmSetWindowAttribute DWMWA_USE_IMMERSIVE_DARK_MODE）
+        DesktopLayoutManager.App.Wpf.MainWindow.Current?.ApplyTitleBarTheme(dark);
+    }
+
+    private static bool IsSystemDarkTheme()
+    {
+        try
+        {
+            return Registry.GetValue(
+                       @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                       "AppsUseLightTheme", 1) is int appsUseLight && appsUseLight == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>WinExe 无控制台：--clean-display-cache 的结果用消息框反馈。</summary>

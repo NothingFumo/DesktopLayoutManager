@@ -1,7 +1,7 @@
 <Solution>
     <Folder Name="/src/">
-        <Project Path="src/DesktopLayoutManager.App/DesktopLayoutManager.App.csproj"/>
         <Project Path="src/DesktopLayoutManager.Core/DesktopLayoutManager.Core.csproj"/>
+        <Project Path="src/DesktopLayoutManager.App.Wpf/DesktopLayoutManager.App.Wpf.csproj"/>
     </Folder>
     <Folder Name="/tests/">
         <Project Path="tests/DesktopLayoutManager.Tests/DesktopLayoutManager.Tests.csproj"/>

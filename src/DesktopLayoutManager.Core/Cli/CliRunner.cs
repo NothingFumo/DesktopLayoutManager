@@ -63,6 +63,7 @@ public static class CliRunner
             AppServices.Undo.Save(AppServices.Capture.Capture("撤销快照"));
             var result = AppServices.Restore.Restore(snapshot.Layout);
             var extra = result.RetriedCount > 0 ? $"（回读重试 {result.RetriedCount} 个）" : "";
+            if (result.ClampedCount > 0) extra += $"（坐标钳制 {result.ClampedCount} 个）";
             Console.WriteLine($"已恢复 {result.RestoredCount}/{result.CurrentIconCount} 个图标{extra}");
             return true;
         }

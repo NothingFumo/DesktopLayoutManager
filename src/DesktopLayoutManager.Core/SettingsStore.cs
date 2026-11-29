@@ -14,6 +14,9 @@ public sealed class SettingsStore
 
     /// <summary>守护轮询间隔（秒），默认 5；每次轮询会跨进程读一遍桌面图标。</summary>
     public int GuardPollSeconds { get; set; } = 5;
+
+    /// <summary>拓扑未变时也检测布局漂移（Explorer 重启导致的重排），默认开启。</summary>
+    public bool GuardDriftCheck { get; set; } = true;
     public string Theme { get; set; } = "Default"; // Default | Light | Dark
 
     private static string FilePath => Path.Combine(AppServices.AppData, "settings.json");

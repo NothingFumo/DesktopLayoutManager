@@ -20,6 +20,7 @@ public partial class GuardView : UserControl
         RatioBox.Text = s.MinMatchRatio.ToString("0.00");
         DeviationBox.Text = s.MaxCountDeviation.ToString("0.00");
         PollBox.Text = s.GuardPollSeconds.ToString();
+        DriftCheckBox.IsChecked = s.GuardDriftCheck;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e) => RefreshHistory();
@@ -50,6 +51,7 @@ public partial class GuardView : UserControl
             s.MinMatchRatio = double.Parse(RatioBox.Text);
             s.MaxCountDeviation = double.Parse(DeviationBox.Text);
             s.GuardPollSeconds = int.Parse(PollBox.Text);
+            s.GuardDriftCheck = DriftCheckBox.IsChecked == true;
             s.Save();
 
             var guard = AppServices.Guard;

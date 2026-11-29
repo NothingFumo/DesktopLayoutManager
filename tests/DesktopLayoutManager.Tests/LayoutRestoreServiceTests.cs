@@ -95,6 +95,101 @@ public class LayoutRestoreServiceTests
         Assert.Equal(["B.lnk"], result.UnmatchedTargets);
     }
 
+    private static MutableDesktop DesktopGrid2x2()
+    {
+        // 实况几何：origin=(100,200)，步长 95x112
+        var desktop = new MutableDesktop();
+        desktop.Items.Add(new DesktopIconHandle("a", "A.lnk", 100, 200));
+        desktop.Items.Add(new DesktopIconHandle("b", "B.lnk", 195, 200));
+        desktop.Items.Add(new DesktopIconHandle("c", "C.lnk", 100, 312));
+        desktop.Items.Add(new DesktopIconHandle("d", "D.lnk", 195, 312));
+        return desktop;
+    }
+
+    private static Layout Target(string name, int x, int y)
+    {
+        return new Layout
+        {
+            Grid = new Grid(2, 2),
+            Icons = [new IconEntry(name, x, y, 0, 0, IconKind.Item)]
+        };
+    }
+
+    [Fact]
+    public void 范围内自由坐标_原样写入不吸附网格()
+    {
+        var desktop = DesktopGrid2x2();
+        var service = new LayoutRestoreService(desktop, TimeSpan.FromMilliseconds(1),
+            new FixedWorkspace(0, 0, 4000, 4000));
+
+        var result = service.Restore(Target("A.lnk", 105, 205));
+
+        Assert.Equal(0, result.ClampedCount);
+        Assert.Equal((105, 205), (desktop.Items[0].X, desktop.Items[0].Y)); // 未被吸附到 (100,200)
+    }
+
+    [Fact]
+    public void 目标超出工作区右侧_钳制到可见范围()
+    {
+        var desktop = DesktopGrid2x2();
+        var service = new LayoutRestoreService(desktop, TimeSpan.FromMilliseconds(1),
+            new FixedWorkspace(0, 0, 1000, 1000));
+
+        // 旧网格 19 列 → 目标 X=5000；工作区 1000，图标宽 95 → 上限 905
+        var result = service.Restore(Target("A.lnk", 5000, 200));
+
+        Assert.Equal(1, result.ClampedCount);
+        Assert.Equal((905, 200), (desktop.Items[0].X, desktop.Items[0].Y));
+    }
+
+    [Fact]
+    public void 负方向越界_钳制到工作区左上()
+    {
+        var desktop = DesktopGrid2x2();
+        var service = new LayoutRestoreService(desktop, TimeSpan.FromMilliseconds(1),
+            new FixedWorkspace(0, 0, 1000, 1000));
+
+        var result = service.Restore(Target("A.lnk", -500, -300));
+
+        Assert.Equal(1, result.ClampedCount);
+        Assert.Equal((0, 0), (desktop.Items[0].X, desktop.Items[0].Y));
+    }
+
+    [Fact]
+    public void 工作区不可用_不做钳制()
+    {
+        var desktop = DesktopGrid2x2();
+        var service = new LayoutRestoreService(desktop, TimeSpan.FromMilliseconds(1), new NoWorkspace());
+
+        var result = service.Restore(Target("A.lnk", 5000, 200));
+
+        Assert.Equal(0, result.ClampedCount);
+        Assert.Equal((5000, 200), (desktop.Items[0].X, desktop.Items[0].Y));
+    }
+
+    private sealed class FixedWorkspace : IWorkspaceBounds
+    {
+        private readonly (int Left, int Top, int Right, int Bottom) _bounds;
+
+        public FixedWorkspace(int left, int top, int right, int bottom)
+        {
+            _bounds = (left, top, right, bottom);
+        }
+
+        public (int Left, int Top, int Right, int Bottom)? Read()
+        {
+            return _bounds;
+        }
+    }
+
+    private sealed class NoWorkspace : IWorkspaceBounds
+    {
+        public (int Left, int Top, int Right, int Bottom)? Read()
+        {
+            return null;
+        }
+    }
+
     private sealed class MutableDesktop : IDesktopIcons
     {
         public List<DesktopIconHandle> Items { get; } = [];

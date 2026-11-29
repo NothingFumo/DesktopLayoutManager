@@ -96,7 +96,8 @@ public static class AppServices
             StabilitySamples = Settings.StabilitySamples,
             StabilityTimeoutSeconds = Settings.StabilityTimeoutSeconds,
             MinMatchRatio = Settings.MinMatchRatio,
-            MaxCountDeviation = Settings.MaxCountDeviation
+            MaxCountDeviation = Settings.MaxCountDeviation,
+            DriftCheckEnabled = Settings.GuardDriftCheck
         })
         {
             PollInterval = TimeSpan.FromSeconds(Math.Max(2, Settings.GuardPollSeconds))

@@ -39,6 +39,8 @@
                     <Button Content="保存参数" VerticalAlignment="Bottom" Click="SaveParams_Click" />
                     <Button Content="清空历史" VerticalAlignment="Bottom" Click="ClearHistory_Click" />
                 </StackPanel>
+                <CheckBox x:Name="DriftCheckBox" Margin="0,4,0,0"
+                          Content="拓扑不变时也检测布局漂移（Explorer 重启后自动恢复；大面积手动整理可能被回滚）" />
             </StackPanel>
         </Border>
 

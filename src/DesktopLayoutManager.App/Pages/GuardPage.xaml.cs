@@ -20,6 +20,7 @@ public sealed partial class GuardPage : Page
         RatioBox.Value = s.MinMatchRatio;
         DeviationBox.Value = s.MaxCountDeviation;
         PollBox.Value = s.GuardPollSeconds;
+        DriftCheckBox.IsChecked = s.GuardDriftCheck;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -53,6 +54,7 @@ public sealed partial class GuardPage : Page
             s.MinMatchRatio = RatioBox.Value;
             s.MaxCountDeviation = DeviationBox.Value;
             s.GuardPollSeconds = (int)PollBox.Value;
+            s.GuardDriftCheck = DriftCheckBox.IsChecked == true;
             s.Save();
 
             // 运行中的守护用新参数重启（参数即时生效，避免"保存了但不生效"陷阱）

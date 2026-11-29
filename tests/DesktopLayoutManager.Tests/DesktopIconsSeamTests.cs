@@ -102,6 +102,14 @@ public class DesktopIconsSeamTests
         {
             WriteCalls++;
             Writes.AddRange(targets);
+
+            // 模拟真实适配器：写入后位置生效（回读校验依赖这一点）
+            foreach (var (token, x, y) in targets)
+            {
+                var index = Icons.FindIndex(h => h.Token == token);
+                if (index >= 0) Icons[index] = Icons[index] with { X = x, Y = y };
+            }
+
             return targets.Count;
         }
     }

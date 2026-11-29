@@ -24,6 +24,7 @@ public partial class SnapshotsView : UserControl
     {
         InitializeComponent();
         _icons = new IconImageService(Dispatcher);
+        PreviewCanvas.AllowDrag = false; // 预览只读：拖拽不写桌面（按住 Ctrl 可临时放行）
         PreviewCanvas.IconDropped += OnIconDropped;
         SizeChanged += (_, _) => PreviewCanvas.FitToView();
     }

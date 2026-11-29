@@ -26,6 +26,9 @@ public partial class IconCanvas : UserControl
     private IReadOnlyList<IconCanvasItem>? _items;
     private Border? _dragBlock;
     private readonly DragController _drag = new();
+
+    /// <summary>只读模式下按下的图标名：松手按点击处理（选中），不进入拖拽。</summary>
+    private string? _selectOnly;
     private double _zoomFactor = 1.0;
     private IconCanvasMode _mode = IconCanvasMode.Normal;
 
@@ -36,6 +39,12 @@ public partial class IconCanvas : UserControl
 
     /// <summary>是否允许双击行内改名（快照页无写回能力，设为 false 禁用）。</summary>
     public bool AllowRename { get; set; } = true;
+
+    /// <summary>
+    ///     是否允许拖拽。快照页设为 false 时预览只读：
+    ///     拖拽不会改桌面，仅点击选中；按住 Ctrl 可临时放行。
+    /// </summary>
+    public bool AllowDrag { get; set; } = true;
 
     public IconCanvas()
     {
@@ -242,6 +251,14 @@ public partial class IconCanvas : UserControl
             return;
         }
 
+        if (!AllowDrag && !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            _selectOnly = name; // 只读预览：按下只记名字，松手当点击
+            block.CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         var pos = e.GetPosition(Root);
         _drag.Begin(name, pos.X, pos.Y);
         block.CaptureMouse();
@@ -270,6 +287,17 @@ public partial class IconCanvas : UserControl
 
     private void Block_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_selectOnly is { } only)
+        {
+            _selectOnly = null;
+            if (sender is Border b) b.ReleaseMouseCapture();
+            SelectedName = only;
+            if (_items != null) Rebuild(_items);
+            SelectionChanged?.Invoke(only);
+            e.Handled = true;
+            return;
+        }
+
         if (_drag.Phase == DragPhase.Idle || sender is not Border block)
         {
             return;

@@ -55,9 +55,10 @@
                     <TextBox x:Name="HexBox" Width="480" FontFamily="Consolas" ToolTip="原始十六进制（空格忽略）"/>
                     <Button Content="应用原始编辑" Padding="10,4" Margin="8,0,0,0" Click="EditRaw_Click"/>
                 </StackPanel>
-                <TextBlock Text="存档：把编辑结果写入注册表 IconLayouts。注意：仅作存档，Explorer 重启后可能覆盖，桌面更新请使用「应用到桌面」。"
-                           FontSize="11" Foreground="#FF8A8A8A" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                <Button Content="存档到注册表（自动备份）" Padding="10,4" Margin="0,8,0,0" HorizontalAlignment="Left" Click="Write_Click"/>
+                <TextBlock Text="⚠ 不推荐：IconLayouts 是未公开的二进制缓存，Explorer 可能随时覆盖或忽略写入值（设计文档 §14.3）。仅在需要留存字节存档时使用；桌面布局更新请用「应用到桌面」。"
+                           FontSize="12" Foreground="#FFA15C00" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                <Button Content="存档到注册表（自动备份）" Padding="10,4" Margin="0,8,0,0" HorizontalAlignment="Left" Click="Write_Click"
+                        ToolTip="实验性：写入后可能被 Explorer 覆盖，不用于日常布局恢复"/>
             </StackPanel>
         </Expander>
 

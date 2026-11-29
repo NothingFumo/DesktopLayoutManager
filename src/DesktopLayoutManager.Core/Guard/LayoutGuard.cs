@@ -225,8 +225,12 @@ public sealed class LayoutGuard : IDisposable
         // 网格未变时（文档实测同网格 0 变化）仍需恢复：位置可能已被 Explorer 重排
         var result = await Task.Run(() => _restore.Restore(snapshot.Layout));
         _lastGridLabel = grid.Label;
+        var extra = result.RetriedCount > 0 ? $"，回读重试 {result.RetriedCount} 个" : "";
+        if (result.Unsettled is { Count: > 0 } unsettled)
+            extra += $"，其中 {unsettled.Count} 个未落位（Explorer 未接受）";
+
         Notify(new GuardNotification(
-            $"已自动恢复「{snapshot.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标"));
+            $"已自动恢复「{snapshot.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标{extra}"));
     }
 
     private string? CurrentGridLabel()

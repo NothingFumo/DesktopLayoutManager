@@ -24,6 +24,7 @@ public sealed partial class SnapshotsPage : Page
         InitializeComponent();
         PreviewCanvas.IconDropped += OnIconDropped;
         PreviewCanvas.AllowRename = false; // 快照页无改名写回能力，禁用入口
+        PreviewCanvas.AllowDrag = false;   // 预览只读：拖拽不写桌面（按住 Ctrl 可临时放行）
         SizeChanged += (_, _) => PreviewCanvas.FitToView();
     }
 

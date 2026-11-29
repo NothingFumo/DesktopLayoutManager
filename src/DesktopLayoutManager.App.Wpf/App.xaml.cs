@@ -7,6 +7,7 @@ using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.Services;
 using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Cli;
+using DesktopLayoutManager.Core.Shell;
 
 namespace DesktopLayoutManager.App.Wpf;
 
@@ -20,14 +21,19 @@ public partial class App : Application
     private DateTime? _pendingHideAllAt;
     private Mutex? _singleInstanceMutex;
 
+    /// <summary>当前托盘菜单（点击时按 id 反查文本分发）。</summary>
+    private List<MenuItem> _trayItems = [];
+
     /// <summary>主窗口根元素（主题切换用）。</summary>
     public static FrameworkElement? RootElement { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // CLI 命令模式：跳过单实例，执行后退出
-        if (CliRunner.TryRun(e.Args, ShowCleanCacheResult))
+        // CLI 命令模式：跳过单实例，执行后退出（ADR-0002，与 WinUI 同一判定）
+        var plan = StartupFlow.Decide(e.Args, CliRunner.Supports(e.Args));
+        if (plan == StartupPlan.CommandLine)
         {
+            CliRunner.TryRun(AppServices.CliServices(), e.Args, ShowCleanCacheResult);
             Shutdown();
             return;
         }
@@ -130,51 +136,29 @@ public partial class App : Application
             return;
         }
 
-        var groupHideItem = new MenuItem { Text = "按组隐藏图标" };
-        groupHideItem.Children.AddRange(BuildGroupHideItems());
         _tray.MenuProvider = () =>
         {
-            var items = new List<MenuItem>
-            {
-                new() { Text = "打开主界面" },
-                new() { IsSeparator = true },
-                new() { Text = "采集并保存布局" },
-                new() { Text = "立即恢复上次布局" },
-                new() { Text = "撤销上次恢复", IsChecked = AppServices.Undo.Exists },
-                new() { Text = "切换显示模式", Children =
-                {
-                    new() { Text = "扩展 extend" },
-                    new() { Text = "仅电脑屏幕 internal" },
-                    new() { Text = "复制 clone" },
-                    new() { Text = "仅第二屏幕 external" }
-                }},
-                new() { IsSeparator = true },
-                new() { Text = "隐藏全部图标" },
-                new() { Text = "显示全部图标" },
-                groupHideItem,
-                new() { IsSeparator = true },
-                new() { Text = "自动守护", IsChecked = AppServices.Guard?.IsRunning == true },
-                new() { Text = "开机自启", IsChecked = AppServices.IsAutoStartEnabled },
-                new() { IsSeparator = true },
-                new() { Text = "退出" }
-            };
+            var model = TrayMenuModel.Build(
+                AppServices.Guard?.IsRunning == true,
+                AppServices.IsAutoStartEnabled,
+                AppServices.Undo.Exists,
+                AppServices.Groups.Groups.Select(g => g.Name).ToList());
+
+            var items = model.Select(ToMenuItem).ToList();
             _trayItems = items; // 供点击反查（文本分发）
             return items;
         };
     }
 
-    private static List<MenuItem> BuildGroupHideItems()
+    /// <summary>托盘菜单模型 → 原生 MenuItem（两壳共用同一模型）。</summary>
+    private static MenuItem ToMenuItem(TrayMenuItem item)
     {
-        var items = new List<MenuItem> { new() { Text = "全部" } };
-        foreach (var group in AppServices.Groups.Groups)
-        {
-            items.Add(new() { Text = group.Name });
-        }
+        if (item.IsSeparator) return new MenuItem { IsSeparator = true };
 
-        return items;
+        var menu = new MenuItem { Text = item.Text, IsChecked = item.Checked };
+        menu.Children.AddRange(item.Children.Select(ToMenuItem));
+        return menu;
     }
-
-    private static List<MenuItem> _trayItems = [];
 
     private void OnTrayMenuClicked(int id, bool? isChecked)
     {
@@ -374,19 +358,8 @@ public partial class App : Application
         {
             var switcher = new DisplaySwitcher();
             switcher.Switch(mode, 8);
-            var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.Desktop.ReadIcons();
-            var grid = LayoutCaptureService.InferGrid(icons);
-            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, mode);
-            if (matched != null)
-            {
-                var result = AppServices.Restore.Restore(matched.Layout);
-                _tray?.ShowBalloon("切换完成", $"已恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount} 个图标。");
-            }
-            else
-            {
-                _tray?.ShowBalloon("切换完成", "当前拓扑/网格无匹配快照，未自动恢复。");
-            }
+            var attempt = AppServices.RestoreAfterSwitch(mode);
+            _tray?.ShowBalloon("切换完成", attempt.Message);
         }
         catch (Exception ex)
         {

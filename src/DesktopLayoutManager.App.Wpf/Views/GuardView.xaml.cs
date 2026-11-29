@@ -21,6 +21,7 @@ public partial class GuardView : UserControl
         DeviationBox.Text = s.MaxCountDeviation.ToString("0.00");
         PollBox.Text = s.GuardPollSeconds.ToString();
         DriftCheckBox.IsChecked = s.GuardDriftCheck;
+        DriftRatioBox.Text = Math.Round(s.GuardDriftRatio * 100).ToString("0");
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e) => RefreshHistory();
@@ -52,6 +53,7 @@ public partial class GuardView : UserControl
             s.MaxCountDeviation = double.Parse(DeviationBox.Text);
             s.GuardPollSeconds = int.Parse(PollBox.Text);
             s.GuardDriftCheck = DriftCheckBox.IsChecked == true;
+            s.GuardDriftRatio = double.Parse(DriftRatioBox.Text) / 100.0;
             s.Save();
 
             var guard = AppServices.Guard;

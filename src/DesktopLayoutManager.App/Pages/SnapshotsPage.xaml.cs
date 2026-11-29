@@ -2,6 +2,7 @@ using Windows.UI;
 using DesktopLayoutManager.App.Controls;
 using DesktopLayoutManager.App.Services;
 using DesktopLayoutManager.Core.Model;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -45,14 +46,15 @@ public sealed partial class SnapshotsPage : Page
     /// <summary>选择驱动：未选中快照时禁用依赖所选的操作，并显示预览空态。</summary>
     private void UpdateSelectionState()
     {
-        var hasSelection = SnapshotsList.SelectedItem is SnapshotRow;
-        RestoreButton.IsEnabled = hasSelection;
-        ExportButton.IsEnabled = hasSelection;
-        ScreenshotToggle.IsEnabled = hasSelection;
-        DeleteButton.IsEnabled = hasSelection;
-        PreviewEmpty.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
+        var state = SnapshotActionState.From(SnapshotsList.SelectedItem is SnapshotRow, _lastDrag != null);
+        RestoreButton.IsEnabled = state.CanRestore;
+        ExportButton.IsEnabled = state.CanExport;
+        ScreenshotToggle.IsEnabled = state.CanToggleScreenshot;
+        RevertButton.IsEnabled = state.CanRevertDrag;
+        DeleteButton.IsEnabled = state.CanDelete;
+        PreviewEmpty.Visibility = state.ShowPreviewEmpty ? Visibility.Visible : Visibility.Collapsed;
 
-        if (!hasSelection)
+        if (!state.HasSelection)
         {
             _current = null;
             PreviewCanvas.Clear();

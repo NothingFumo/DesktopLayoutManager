@@ -1,5 +1,7 @@
+using DesktopLayoutManager.Core.Cli;
 using DesktopLayoutManager.Core.Guard;
 using DesktopLayoutManager.Core.Interop;
+using DesktopLayoutManager.Core.Model;
 using DesktopLayoutManager.Core.Registry;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.Win32;
@@ -32,6 +34,9 @@ public static class AppServices
         Backup = new BackupService(BackupsDir);
         Capture = new LayoutCaptureService(Desktop, ShellBag);
         Restore = new LayoutRestoreService(Desktop);
+        Settings = SettingsStore.Load();
+        SnapshotRestore = new SnapshotRestoreService(Desktop, SnapshotStore, Restore,
+            Settings.MinMatchRatio, Settings.MaxCountDeviation);
         Export = new ExportBundleService(ShellBag, Backup);
         CacheReset = new CacheResetService(ShellBag, Backup);
         Maintenance = new MaintenanceService(Backup, CacheReset);
@@ -39,7 +44,6 @@ public static class AppServices
         Undo = new UndoSnapshotStore(SnapshotsDir);
         Visibility = new IconVisibilityService(ShellBag);
         Groups = new IconGroupStore(Path.Combine(AppData, "icon-groups.json"));
-        Settings = SettingsStore.Load();
     }
 
     public static DesktopListView ListView { get; }
@@ -51,6 +55,9 @@ public static class AppServices
     public static BackupService Backup { get; }
     public static LayoutCaptureService Capture { get; }
     public static LayoutRestoreService Restore { get; }
+
+    /// <summary>统一恢复入口：选择 + 质量门 + 执行（守护与 UI 共用）。</summary>
+    public static SnapshotRestoreService SnapshotRestore { get; }
     public static ExportBundleService Export { get; }
     public static CacheResetService CacheReset { get; }
 
@@ -88,17 +95,41 @@ public static class AppServices
         return System.Diagnostics.Process.GetCurrentProcess().MainModule!.FileName;
     }
 
+    /// <summary>命令行执行所需服务（壳传给它，Core 的 CLI 不依赖静态定位器）。</summary>
+    public static CliServices CliServices()
+    {
+        return new CliServices(SnapshotStore, Capture, Restore, Undo, Backup);
+    }
+
+    /// <summary>最近一次本应用发起的显示模式（无记录时为 null）。</summary>
+    public static DisplayMode? LastKnownDisplayMode =>
+        Enum.TryParse<DisplayMode>(Settings.LastDisplayMode, out var mode) ? mode : null;
+
+    /// <summary>
+    ///     切换显示模式后的恢复：记录模式 → 统一选择/质量门/执行。
+    ///     模式记录供守护在拓扑变化时优先匹配「模式覆盖」快照，避免手动与自动选到不同快照。
+    /// </summary>
+    public static RestoreAttempt RestoreAfterSwitch(DisplayMode mode)
+    {
+        Settings.LastDisplayMode = mode.ToString();
+        Settings.Save();
+        return SnapshotRestore.RestoreBest(mode);
+    }
+
     /// <summary>创建守护（参数取自设置）。</summary>
     public static LayoutGuard CreateGuard()
     {
-        var guard = new LayoutGuard(Desktop, SnapshotStore, Restore, new GuardOptions
+        var guard = new LayoutGuard(Desktop, SnapshotRestore, new GuardOptions
         {
             StabilitySamples = Settings.StabilitySamples,
             StabilityTimeoutSeconds = Settings.StabilityTimeoutSeconds,
             MinMatchRatio = Settings.MinMatchRatio,
             MaxCountDeviation = Settings.MaxCountDeviation,
-            DriftCheckEnabled = Settings.GuardDriftCheck
-        })
+            DriftCheckEnabled = Settings.GuardDriftCheck,
+            DriftCheckSeconds = Settings.GuardDriftSeconds,
+            DriftThresholdRatio = Settings.GuardDriftRatio,
+            DriftMinimumIcons = Settings.GuardDriftMinIcons
+        }, () => LastKnownDisplayMode)
         {
             PollInterval = TimeSpan.FromSeconds(Math.Max(2, Settings.GuardPollSeconds))
         };

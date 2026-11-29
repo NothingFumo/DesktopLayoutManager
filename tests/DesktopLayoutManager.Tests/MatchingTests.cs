@@ -60,7 +60,7 @@ public class MatchingTests
         store.Save(MakeSnapshot("按模式", new Grid(20, 9), 0, DisplayMode.Clone));
         store.Save(MakeSnapshot("按网格", new Grid(20, 9), 1));
 
-        var best = store.FindBestMatch(new Grid(20, 9), Sig(1), DisplayMode.Clone);
+        var best = SnapshotMatcher.Select(store.List(), new Grid(20, 9), Sig(1), DisplayMode.Clone);
         Assert.NotNull(best);
         Assert.Equal("按模式", best!.Name);
     }
@@ -74,7 +74,7 @@ public class MatchingTests
         store.Save(MakeSnapshot("签名快照", new Grid(12, 9), 1));
 
         // 当前网格 20x9、签名 sigB：网格匹配应胜出
-        var best = store.FindBestMatch(new Grid(20, 9), Sig(1));
+        var best = SnapshotMatcher.Select(store.List(), new Grid(20, 9), Sig(1), null);
         Assert.NotNull(best);
         Assert.Equal("网格快照", best!.Name);
     }
@@ -86,7 +86,7 @@ public class MatchingTests
         var store = new SnapshotStore(dir);
         store.Save(MakeSnapshot("A", new Grid(20, 9), 0));
 
-        Assert.Null(store.FindBestMatch(new Grid(1, 1), Sig(9)));
+        Assert.Null(SnapshotMatcher.Select(store.List(), new Grid(1, 1), Sig(9), null));
     }
 
     private static string CreateTempStore()

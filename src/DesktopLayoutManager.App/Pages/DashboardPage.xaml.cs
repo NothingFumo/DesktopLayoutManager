@@ -1,5 +1,6 @@
 using DesktopLayoutManager.Core.Display;
 using DesktopLayoutManager.Core.Model;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -38,8 +39,8 @@ public sealed partial class DashboardPage : Page
         var guard = AppServices.Guard;
         if (guard == null) return;
 
-        GuardToggleButton.Content = guard.IsRunning ? "停止守护" : "启动守护";
-        GuardStatusText.Text = guard.IsRunning ? "守护状态：运行中" : "守护状态：已停止";
+        GuardToggleButton.Content = GuardStatusPresenter.ToggleButtonText(guard.IsRunning);
+        GuardStatusText.Text = GuardStatusPresenter.StatusText(guard.IsRunning);
         UndoButton.IsEnabled = AppServices.Undo.Exists;
     }
 
@@ -151,20 +152,9 @@ public sealed partial class DashboardPage : Page
             var switcher = new DisplaySwitcher();
             switcher.Switch(displayMode);
 
-            var topology = LayoutCaptureService.BuildTopology(ScreenProbe.ReadScreens());
-            var icons = AppServices.Desktop.ReadIcons();
-            var grid = LayoutCaptureService.InferGrid(icons);
-            var matched = AppServices.SnapshotStore.FindBestMatch(grid, topology, displayMode);
-            if (matched != null)
-            {
-                var result = AppServices.Restore.Restore(matched.Layout);
-                AppServices.History.Append($"模式切换后恢复「{matched.Name}」：{result.RestoredCount}/{result.CurrentIconCount}",
-                    GuardEventLevel.Success);
-            }
-            else
-            {
-                AppServices.History.Append("模式切换完成，无匹配快照", GuardEventLevel.Warning);
-            }
+            var attempt = AppServices.RestoreAfterSwitch(displayMode);
+            AppServices.History.Append(attempt.Message,
+                attempt.Accepted ? GuardEventLevel.Success : GuardEventLevel.Warning);
 
             RefreshEvents();
         }

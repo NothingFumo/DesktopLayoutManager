@@ -36,6 +36,10 @@
                         <TextBlock Text="轮询间隔（秒）" />
                         <NumberBox x:Name="PollBox" Width="100" Minimum="2" Maximum="60" SmallChange="1" />
                     </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="漂移阈值（%）" />
+                        <NumberBox x:Name="DriftRatioBox" Width="100" Minimum="10" Maximum="100" SmallChange="5" />
+                    </StackPanel>
                     <Button Content="保存参数" VerticalAlignment="Bottom" Click="SaveParams_Click" />
                     <Button Content="清空历史" VerticalAlignment="Bottom" Click="ClearHistory_Click" />
                 </StackPanel>

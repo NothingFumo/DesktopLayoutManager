@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Windows.UI;
 using DesktopLayoutManager.App.Services;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -11,7 +12,7 @@ using Microsoft.UI.Xaml.Media;
 namespace DesktopLayoutManager.App.Pages;
 
 /// <summary>图标管理列表行。</summary>
-public sealed class IconManagerRow : INotifyPropertyChanged
+public sealed class IconManagerRow : INotifyPropertyChanged, IIconListRow
 {
     private ImageSource? _icon;
     public string Name { get; init; } = "";
@@ -52,7 +53,7 @@ public sealed partial class IconManagerPage : Page
     {
         public override string ToString() => Label;
     }
-    private readonly List<IconManagerRow> _allRows = [];
+    private readonly IconListState<IconManagerRow> _listState = new();
     private readonly ObservableCollection<IconManagerRow> Rows = [];
 
     private readonly IconImageService _icons;
@@ -69,12 +70,12 @@ public sealed partial class IconManagerPage : Page
 
     private void RefreshAll()
     {
-        _allRows.Clear();
         var items = AppServices.Visibility.Scan();
+        var rows = new List<IconManagerRow>(items.Count);
         foreach (var item in items)
         {
             var groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
-            _allRows.Add(new IconManagerRow
+            rows.Add(new IconManagerRow
             {
                 Name = item.Name,
                 FullPath = item.FullPath,
@@ -82,6 +83,8 @@ public sealed partial class IconManagerPage : Page
                 GroupName = AppServices.Groups.GroupName(groupId) ?? ""
             });
         }
+
+        _listState.Reset(rows);
 
         // 异步补图标（缓存命中即时，缺失异步加载）
         _ = LoadIconsAsync(items);
@@ -95,11 +98,9 @@ public sealed partial class IconManagerPage : Page
     {
         if (StatusText is null) return; // 初始化期间 TextChanged 先于控件就绪
 
-        var query = SearchBox?.Text?.Trim() ?? "";
+        _listState.Filter(SearchBox?.Text);
         Rows.Clear();
-        foreach (var row in _allRows)
-            if (query.Length == 0 || row.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-                Rows.Add(row);
+        foreach (var row in _listState.Visible) Rows.Add(row);
 
         UpdateStatus();
     }
@@ -113,7 +114,7 @@ public sealed partial class IconManagerPage : Page
             var image = await _icons.GetIconAsync(item.Name);
             if (image == null) continue;
 
-            var row = _allRows.FirstOrDefault(r =>
+            var row = _listState.All.FirstOrDefault(r =>
                 string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
             if (row != null) row.Icon = image;
         }
@@ -188,8 +189,7 @@ public sealed partial class IconManagerPage : Page
 
     private void UpdateStatus()
     {
-        StatusText.Text =
-            $"共 {_allRows.Count} 个图标 · 显示 {Rows.Count} 个 · 隐藏 {_allRows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        StatusText.Text = _listState.StatusText(IconList.SelectedItems.Count);
     }
 
     // ---------- 显隐操作 ----------

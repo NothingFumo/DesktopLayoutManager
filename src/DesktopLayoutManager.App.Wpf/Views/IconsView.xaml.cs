@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopLayoutManager.App.Wpf.Services;
+using DesktopLayoutManager.Core.Presentation;
 using DesktopLayoutManager.Core.Services;
 
 namespace DesktopLayoutManager.App.Wpf.Views;
@@ -11,7 +12,7 @@ namespace DesktopLayoutManager.App.Wpf.Views;
 /// <summary>图标管理页（WPF 版）：显隐 + 分组 + 批量操作。</summary>
 public partial class IconsView : UserControl
 {
-    public sealed class IconRow : System.ComponentModel.INotifyPropertyChanged
+    public sealed class IconRow : System.ComponentModel.INotifyPropertyChanged, IIconListRow
     {
         public string Name { get; init; } = "";
         public string FullPath { get; init; } = "";
@@ -47,7 +48,7 @@ public partial class IconsView : UserControl
     }
 
     private readonly IconImageService _icons;
-    private readonly List<IconRow> _allRows = [];
+    private readonly IconListState<IconRow> _listState = new();
     private readonly ObservableCollection<IconRow> Rows = [];
 
     public IconsView()
@@ -61,12 +62,12 @@ public partial class IconsView : UserControl
 
     private void RefreshAll()
     {
-        _allRows.Clear();
         var items = AppServices.Visibility.Scan();
+        var rows = new List<IconRow>(items.Count);
         foreach (var item in items)
         {
             string groupId = AppServices.Groups.GroupOf(NameNormalizer.Normalize(item.Name));
-            _allRows.Add(new IconRow
+            rows.Add(new IconRow
             {
                 Name = item.Name,
                 FullPath = item.FullPath,
@@ -74,6 +75,8 @@ public partial class IconsView : UserControl
                 GroupName = AppServices.Groups.GroupName(groupId) ?? ""
             });
         }
+
+        _listState.Reset(rows);
 
         _ = LoadIconsAsync(items);
         RefreshGroupCombo();
@@ -85,14 +88,11 @@ public partial class IconsView : UserControl
     {
         if (StatusText == null || SearchBox == null) return; // 初始化期间 TextChanged 先于控件就绪
 
-        string query = SearchBox.Text.Trim();
+        _listState.Filter(SearchBox.Text);
         Rows.Clear();
-        foreach (var row in _allRows)
+        foreach (var row in _listState.Visible)
         {
-            if (query.Length == 0 || row.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                Rows.Add(row);
-            }
+            Rows.Add(row);
         }
 
         UpdateStatus();
@@ -110,7 +110,7 @@ public partial class IconsView : UserControl
                 continue;
             }
 
-            var row = _allRows.FirstOrDefault(r => string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
+            var row = _listState.All.FirstOrDefault(r => string.Equals(r.FullPath, item.FullPath, StringComparison.OrdinalIgnoreCase));
             if (row != null)
             {
                 row.Icon = image;
@@ -194,7 +194,7 @@ public partial class IconsView : UserControl
 
     private void UpdateStatus()
     {
-        StatusText.Text = $"共 {_allRows.Count} 个图标 · 显示 {Rows.Count} 个 · 隐藏 {_allRows.Count(r => r.IsHidden)} 个 · 选中 {IconList.SelectedItems.Count} 个";
+        StatusText.Text = _listState.StatusText(IconList.SelectedItems.Count);
     }
 
     private async void Hide_Click(object sender, RoutedEventArgs e)

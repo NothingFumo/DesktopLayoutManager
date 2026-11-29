@@ -10,3 +10,6 @@ publish/
 
 # IDE
 .idea/
+
+# Fody 生成物
+FodyWeavers.xsd

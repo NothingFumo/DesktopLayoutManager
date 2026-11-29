@@ -1,0 +1,90 @@
+﻿0	23	122	此电脑
+1	23	233	回收站
+2	23	344	控制面板
+3	23	455	Microsoft Edge
+4	23	566	腾讯QQ
+5	23	677	Steam
+6	23	788	Google Chrome
+7	23	899	Word
+8	23	1010	Excel
+9	118	122	PowerPoint
+10	118	233	IntelliJ IDEA
+11	118	344	CLion
+12	118	455	WebStorm
+13	118	566	Rider
+14	118	677	PyCharm
+15	118	788	RustRover
+16	118	899	GoLand
+17	118	1010	Android Studio
+18	213	122	Everything
+19	213	233	geek.exe
+20	213	455	FinalShell
+21	213	566	Epic Games Launcher
+22	213	677	Counter-Strike 2
+23	213	788	QQ音乐
+24	213	899	Obsidian
+25	213	1010	阿里云盘
+26	308	122	PotPlayer 64 bit
+27	308	233	百度网盘
+28	308	344	微信
+29	308	455	scrcpy
+30	308	566	Cheat Engine
+31	308	677	ToDesk
+32	308	788	Clash for Windows
+33	308	899	VMware Workstation Pro
+34	308	1010	Visual Studio
+35	403	122	RedisDesktopManager
+36	403	233	oss-browser
+37	403	344	Logitech G HUB
+38	403	455	腾讯会议
+39	403	566	OBS Studio
+40	403	677	Wallpaper Engine：壁纸引擎
+41	403	788	新建文件夹
+42	403	899	企业微信
+43	403	1010	WizTree
+44	498	122	WeFlowAndroid
+45	498	233	Kimi
+46	498	344	Telegram
+47	498	455	Lenovo Legion Toolkit
+48	498	566	钉钉
+49	498	677	燕云十六声
+50	498	788	VGN VHUB
+51	498	899	Trae CN
+52	498	1010	Apifox
+53	593	122	迅雷
+54	593	233	Navicat Premium 17
+55	593	344	IDA Professional 9.3
+56	593	566	Codex
+57	593	677	网易DD
+58	593	788	Kiro
+59	593	899	Trae
+60	593	1010	HBuilder X
+61	688	122	WeFlow
+62	688	233	Binary Ninja
+63	688	344	api
+64	688	455	silk2mp3-full
+65	688	566	kmp-native-wizard
+66	688	677	yuque-dl
+67	688	899	x32dbg
+68	688	1010	x64dbg
+69	783	344	Cursor
+70	783	455	语雀
+71	783	677	wechat
+72	783	899	Tor Browser
+73	783	1010	fish-claude
+74	878	122	wechathook
+75	878	344	微信开发者工具
+76	878	455	yanyun
+77	878	566	Adobe Photoshop 2025
+78	878	677	test
+79	878	788	CC Switch
+80	878	899	aaa
+81	973	233	漏洞挖掘实战指南.md
+82	973	899	wangzhe
+83	1163	122	adsadsd
+84	1163	566	team.zip
+85	1258	788	taptap
+86	1638	455	简历
+87	1638	566	考研
+88	1733	566	mm
+89	1733	677	K哥2024 互联网中大厂JAVA面试真题汇总(2).docx

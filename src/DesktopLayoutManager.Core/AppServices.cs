@@ -97,7 +97,10 @@ public static class AppServices
             StabilityTimeoutSeconds = Settings.StabilityTimeoutSeconds,
             MinMatchRatio = Settings.MinMatchRatio,
             MaxCountDeviation = Settings.MaxCountDeviation
-        });
+        })
+        {
+            PollInterval = TimeSpan.FromSeconds(Math.Max(2, Settings.GuardPollSeconds))
+        };
         Guard = guard;
         return guard;
     }

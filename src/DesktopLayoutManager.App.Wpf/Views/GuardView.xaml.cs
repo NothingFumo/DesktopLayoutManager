@@ -19,6 +19,7 @@ public partial class GuardView : UserControl
         TimeoutBox.Text = s.StabilityTimeoutSeconds.ToString();
         RatioBox.Text = s.MinMatchRatio.ToString("0.00");
         DeviationBox.Text = s.MaxCountDeviation.ToString("0.00");
+        PollBox.Text = s.GuardPollSeconds.ToString();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e) => RefreshHistory();
@@ -48,6 +49,7 @@ public partial class GuardView : UserControl
             s.StabilityTimeoutSeconds = int.Parse(TimeoutBox.Text);
             s.MinMatchRatio = double.Parse(RatioBox.Text);
             s.MaxCountDeviation = double.Parse(DeviationBox.Text);
+            s.GuardPollSeconds = int.Parse(PollBox.Text);
             s.Save();
 
             var guard = AppServices.Guard;

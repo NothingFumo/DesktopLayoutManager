@@ -99,7 +99,7 @@ public sealed class LayoutGuard : IDisposable
             _running = true;
         }
 
-        _pollTimer.Change(TimeSpan.FromSeconds(2), PollInterval);
+        _pollTimer.Change(PollInterval, PollInterval);
         Notify(new GuardNotification($"守护已启动，当前签名 {_lastSignature?.Key ?? "未知"}"));
     }
 

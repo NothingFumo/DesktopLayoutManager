@@ -11,6 +11,9 @@ public sealed class SettingsStore
     public double MaxCountDeviation { get; set; } = 0.2;
     public bool GuardEnabled { get; set; } = true;
     public bool FirstRunDone { get; set; }
+
+    /// <summary>守护轮询间隔（秒），默认 5；每次轮询会跨进程读一遍桌面图标。</summary>
+    public int GuardPollSeconds { get; set; } = 5;
     public string Theme { get; set; } = "Default"; // Default | Light | Dark
 
     private static string FilePath => Path.Combine(AppServices.AppData, "settings.json");

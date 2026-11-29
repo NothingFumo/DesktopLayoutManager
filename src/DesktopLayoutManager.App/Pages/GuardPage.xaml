@@ -32,6 +32,10 @@
                         <TextBlock Text="数量偏差上限" />
                         <NumberBox x:Name="DeviationBox" Width="100" Minimum="0.0" Maximum="1.0" SmallChange="0.05" />
                     </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="轮询间隔（秒）" />
+                        <NumberBox x:Name="PollBox" Width="100" Minimum="2" Maximum="60" SmallChange="1" />
+                    </StackPanel>
                     <Button Content="保存参数" VerticalAlignment="Bottom" Click="SaveParams_Click" />
                     <Button Content="清空历史" VerticalAlignment="Bottom" Click="ClearHistory_Click" />
                 </StackPanel>

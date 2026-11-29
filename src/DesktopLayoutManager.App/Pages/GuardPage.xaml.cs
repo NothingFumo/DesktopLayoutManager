@@ -19,6 +19,7 @@ public sealed partial class GuardPage : Page
         TimeoutBox.Value = s.StabilityTimeoutSeconds;
         RatioBox.Value = s.MinMatchRatio;
         DeviationBox.Value = s.MaxCountDeviation;
+        PollBox.Value = s.GuardPollSeconds;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -51,6 +52,7 @@ public sealed partial class GuardPage : Page
             s.StabilityTimeoutSeconds = (int)TimeoutBox.Value;
             s.MinMatchRatio = RatioBox.Value;
             s.MaxCountDeviation = DeviationBox.Value;
+            s.GuardPollSeconds = (int)PollBox.Value;
             s.Save();
 
             // 运行中的守护用新参数重启（参数即时生效，避免"保存了但不生效"陷阱）

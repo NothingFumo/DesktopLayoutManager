@@ -6,6 +6,9 @@ namespace DesktopLayoutManager.App.Pages;
 
 public sealed partial class SettingsPage : Page
 {
+    /// <summary>初始化期间设置控件值会触发事件，避免把加载当成用户修改。</summary>
+    private bool _initializing = true;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -24,6 +27,8 @@ public sealed partial class SettingsPage : Page
                 ThemeDefault.IsChecked = true;
                 break;
         }
+
+        _initializing = false;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -75,13 +80,39 @@ public sealed partial class SettingsPage : Page
         RefreshBackupInfo();
     }
 
-    private void ApplyTheme_Click(object sender, RoutedEventArgs e)
+    /// <summary>主题单选即时生效并持久化（与其他设置保持一致，无需再点"应用"）。</summary>
+    private void Theme_Changed(object sender, RoutedEventArgs e)
     {
+        if (_initializing) return;
+
         var theme = ThemeDark.IsChecked == true ? "Dark" : ThemeLight.IsChecked == true ? "Light" : "Default";
         AppServices.Settings.Theme = theme;
         AppServices.Settings.Save();
         ApplyTheme(theme);
         AppServices.History.Append($"主题已切换：{theme}");
+    }
+
+    private void GuardEnabled_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        AppServices.Settings.GuardEnabled = GuardSwitch.IsOn;
+        AppServices.Settings.Save();
+
+        var guard = AppServices.CreateGuardIfNeeded();
+        if (GuardSwitch.IsOn) guard.Start();
+        else guard.Stop();
+
+        AppServices.History.Append($"守护已{(GuardSwitch.IsOn ? "启用" : "停用")}");
+    }
+
+    private void AutoStart_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        AppServices.IsAutoStartEnabled = AutoStartSwitch.IsOn;
+        AppServices.Settings.Save();
+        AppServices.History.Append($"开机自启已{(AutoStartSwitch.IsOn ? "启用" : "停用")}");
     }
 
     public static void ApplyTheme(string theme)
@@ -95,14 +126,7 @@ public sealed partial class SettingsPage : Page
             };
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
-    {
-        var s = AppServices.Settings;
-        s.GuardEnabled = GuardSwitch.IsOn;
-        s.Save();
-        AppServices.IsAutoStartEnabled = AutoStartSwitch.IsOn;
-        AppServices.History.Append($"设置已保存（守护{(GuardSwitch.IsOn ? "启用" : "停用")}）", GuardEventLevel.Success);
-    }
+
 
     private void RerunWizard_Click(object sender, RoutedEventArgs e)
     {

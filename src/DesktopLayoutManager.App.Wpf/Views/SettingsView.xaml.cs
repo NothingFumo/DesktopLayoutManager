@@ -7,6 +7,9 @@ namespace DesktopLayoutManager.App.Wpf.Views;
 /// <summary>设置页（WPF 版）。</summary>
 public partial class SettingsView : UserControl
 {
+    /// <summary>初始化期间设置控件值会触发事件，避免把加载当成用户修改。</summary>
+    private bool _initializing = true;
+
     public SettingsView()
     {
         InitializeComponent();
@@ -25,6 +28,8 @@ public partial class SettingsView : UserControl
                 ThemeDefault.IsChecked = true;
                 break;
         }
+
+        _initializing = false;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -74,15 +79,6 @@ public partial class SettingsView : UserControl
         RefreshBackupInfo();
     }
 
-    private void ApplyTheme_Click(object sender, RoutedEventArgs e)
-    {
-        string theme = ThemeDark.IsChecked == true ? "Dark" : ThemeLight.IsChecked == true ? "Light" : "Default";
-        AppServices.Settings.Theme = theme;
-        AppServices.Settings.Save();
-        ApplyTheme(theme);
-        AppServices.History.Append($"主题已切换：{theme}");
-    }
-
     public static void ApplyTheme(string theme)
     {
         // ModernWpf 官方主题 API
@@ -94,13 +90,41 @@ public partial class SettingsView : UserControl
         };
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    /// <summary>主题单选即时生效并持久化。</summary>
+    private void Theme_Changed(object sender, RoutedEventArgs e)
     {
-        var s = AppServices.Settings;
-        s.GuardEnabled = GuardSwitch.IsChecked == true;
-        s.Save();
-        AppServices.IsAutoStartEnabled = AutoStartSwitch.IsChecked == true;
-        AppServices.History.Append($"设置已保存（守护{(GuardSwitch.IsChecked == true ? "启用" : "停用")}）", GuardEventLevel.Success);
+        if (_initializing) return;
+
+        string theme = ThemeDark.IsChecked == true ? "Dark" : ThemeLight.IsChecked == true ? "Light" : "Default";
+        AppServices.Settings.Theme = theme;
+        AppServices.Settings.Save();
+        ApplyTheme(theme);
+        AppServices.History.Append($"主题已切换：{theme}");
+    }
+
+    private void GuardEnabled_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = GuardSwitch.IsChecked == true;
+        AppServices.Settings.GuardEnabled = enabled;
+        AppServices.Settings.Save();
+
+        var guard = AppServices.CreateGuardIfNeeded();
+        if (enabled) guard.Start();
+        else guard.Stop();
+
+        AppServices.History.Append($"守护已{(enabled ? "启用" : "停用")}");
+    }
+
+    private void AutoStart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+
+        bool enabled = AutoStartSwitch.IsChecked == true;
+        AppServices.IsAutoStartEnabled = enabled;
+        AppServices.Settings.Save();
+        AppServices.History.Append($"开机自启已{(enabled ? "启用" : "停用")}");
     }
 
     private void RerunWizard_Click(object sender, RoutedEventArgs e)

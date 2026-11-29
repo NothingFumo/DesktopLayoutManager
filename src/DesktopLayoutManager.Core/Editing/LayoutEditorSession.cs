@@ -48,7 +48,7 @@ public sealed record EditorApplyReport(int Applied, int Missing, int HiddenSkipp
 
 /// <summary>
 ///     布局编辑会话：记录表 + 桌面实况 + 编辑目标 + 变更追踪 + 撤销栈 + 应用到桌面。
-///     UI 只负责渲染 <see cref="Cells" /> 与转发事件；相同语义在 WinUI/WPF 两版页面各写一份会漂移。
+///     UI 只负责渲染 <see cref="Cells" /> 与转发事件，不再各自维护会话语义。
 /// </summary>
 public sealed class LayoutEditorSession
 {

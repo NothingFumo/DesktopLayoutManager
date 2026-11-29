@@ -12,7 +12,7 @@ public enum CanvasDensity
 /// <summary>
 ///     画布几何：真实桌面几何（<see cref="LayoutGeometry" />）优先，否则按密度固定网格。
 ///     块位置、块尺寸、图标尺寸、字号、内容尺寸、命中格、适配缩放全部在这里定义一次，
-///     WinUI 与 WPF 两个控件只负责把结果画出来。
+///     画布控件只负责把结果画出来。
 /// </summary>
 public sealed class CanvasGeometry
 {

@@ -15,6 +15,9 @@ public sealed partial class SnapshotsPage : Page
     private Snapshot? _current;
     private LayoutGeometry? _geometry;
 
+    /// <summary>上一次拖拽的前后现场（按名称+原像素），供「撤销本次拖拽」精确回退。</summary>
+    private (string Name, int X, int Y)? _lastDrag;
+
     public SnapshotsPage()
     {
         _icons = new IconImageService(DispatcherQueue);
@@ -108,9 +111,10 @@ public sealed partial class SnapshotsPage : Page
             var live = liveIcons.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
             if (live != null)
             {
+                _lastDrag = (live.Name, live.X, live.Y); // 记录拖拽前位置，供一键回退
                 AppServices.Desktop.SetPositions([(live.Token, (int)target.X, (int)target.Y)]);
                 AppServices.History.Append($"拖拽调整「{name}」→ 列 {col} 行 {row}");
-                ShowStatus($"已直接修改桌面：「{name}」→ 列 {col} 行 {row}。可点「撤销本次拖拽」回退到快照布局。");
+                ShowStatus($"已直接修改桌面：「{name}」→ 列 {col} 行 {row}。可点「撤销本次拖拽」放回原位。");
             }
         }
         catch (Exception ex)
@@ -225,6 +229,38 @@ public sealed partial class SnapshotsPage : Page
         {
             ScreenshotImage.Visibility = Visibility.Collapsed;
             PreviewCanvas.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>撤销上一次拖拽：只把那一个图标放回拖拽前的位置（不影响其它图标）。</summary>
+    private void RevertDrag_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastDrag is not { } undo)
+        {
+            ShowStatus("没有可撤销的拖拽。");
+            return;
+        }
+
+        try
+        {
+            var live = AppServices.Desktop.ReadIcons()
+                .FirstOrDefault(i => string.Equals(i.Name, undo.Name, StringComparison.OrdinalIgnoreCase));
+            if (live == null)
+            {
+                ShowStatus($"桌面上找不到「{undo.Name}」，无法回退。", true);
+                _lastDrag = null;
+                return;
+            }
+
+            AppServices.Desktop.SetPositions([(live.Token, undo.X, undo.Y)]);
+            _lastDrag = null;
+            AppServices.History.Append($"撤销拖拽：「{undo.Name}」回到 ({undo.X}, {undo.Y})");
+            ShowStatus($"已撤销本次拖拽：「{undo.Name}」回到原位置。");
+            if (_current != null) _ = RenderPreviewAsync(_current);
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"撤销拖拽失败：{ex.Message}", true);
         }
     }
 

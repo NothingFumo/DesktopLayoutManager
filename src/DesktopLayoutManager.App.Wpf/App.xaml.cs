@@ -15,6 +15,9 @@ public partial class App : Application
 {
     private MainWindow? _window;
     private NativeTrayIcon? _tray;
+
+    /// <summary>「隐藏全部图标」两段式确认：5 秒内再次点击才执行。</summary>
+    private DateTime? _pendingHideAllAt;
     private Mutex? _singleInstanceMutex;
 
     /// <summary>主窗口根元素（主题切换用）。</summary>
@@ -23,7 +26,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         // CLI 命令模式：跳过单实例，执行后退出
-        if (CliRunner.TryRun(e.Args))
+        if (CliRunner.TryRun(e.Args, ShowCleanCacheResult))
         {
             Shutdown();
             return;
@@ -102,6 +105,13 @@ public partial class App : Application
         AppServices.Guard?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>WinExe 无控制台：--clean-display-cache 的结果用消息框反馈。</summary>
+    private static void ShowCleanCacheResult(string message)
+    {
+        System.Windows.MessageBox.Show(message, "显示缓存清理",
+            System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
     }
 
     private void OnGuardNotified(Core.Guard.GuardNotification notification)
@@ -217,7 +227,17 @@ public partial class App : Application
                 SwitchModeFromTray(DisplayMode.External);
                 break;
             case "隐藏全部图标":
-                HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                if (_pendingHideAllAt is { } pending && (DateTime.Now - pending).TotalSeconds <= 5)
+                {
+                    _pendingHideAllAt = null;
+                    HideIconsFromTray(AppServices.Visibility.Scan().Where(i => !i.IsHidden).Select(i => i.FullPath).ToList());
+                }
+                else
+                {
+                    _pendingHideAllAt = DateTime.Now;
+                    _tray?.ShowBalloon("再次确认", "5 秒内再次点击「隐藏全部图标」才会执行。");
+                }
+
                 break;
             case "显示全部图标":
                 HideIconsFromTray(AppServices.Visibility.Scan().Where(i => i.IsHidden).Select(i => i.FullPath).ToList(), hide: false);

@@ -11,7 +11,10 @@ namespace DesktopLayoutManager.Core.Cli;
 public static class CliRunner
 {
     /// <summary>处理命令行命令；返回 true 表示已处理，调用方不应启动 GUI。</summary>
-    public static bool TryRun(string[] args)
+    /// <param name="cleanResult">
+    ///     缓存清理结果回调：GUI 进程（WinExe）没有控制台，调用方可用它弹窗反馈；控制台场景传 null。
+    /// </param>
+    public static bool TryRun(string[] args, Action<string>? cleanResult = null)
     {
         if (Array.IndexOf(args, "--clean-display-cache") >= 0)
         {
@@ -24,11 +27,15 @@ public static class CliRunner
                 var preview = cleaner.DryRun();
                 var backupDir = AppServices.Backup.CreateBackup();
                 var deleted = cleaner.Clean();
-                Console.WriteLine($"已删除 {deleted.Count}/{preview.Count} 个缓存条目。备份目录：{backupDir}");
+                var message = $"已删除 {deleted.Count}/{preview.Count} 个缓存条目。备份目录：{backupDir}";
+                Console.WriteLine(message);
+                cleanResult?.Invoke(message);
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"清理失败：{ex.Message}");
+                var message = $"清理失败：{ex.Message}";
+                Console.Error.WriteLine(message);
+                cleanResult?.Invoke(message);
             }
 
             return true;

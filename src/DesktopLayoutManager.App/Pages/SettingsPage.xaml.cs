@@ -34,9 +34,10 @@ public sealed partial class SettingsPage : Page
     private void RefreshBackupInfo()
     {
         var (count, bytes) = AppServices.Maintenance.BackupStats();
+        var path = AppServices.Maintenance.BackupRoot;
         BackupInfoText.Text = count == 0
-            ? "备份：暂无（首次写操作前会自动创建）"
-            : $"备份：{count} 份 · {bytes / 1024.0 / 1024.0:0.0} MB";
+            ? $"备份：暂无（首次写操作前会自动创建）\n{path}"
+            : $"备份：{count} 份 · {bytes / 1024.0 / 1024.0:0.0} MB\n{path}";
     }
 
     private void OpenBackups_Click(object sender, RoutedEventArgs e)

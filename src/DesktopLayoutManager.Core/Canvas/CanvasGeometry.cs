@@ -45,13 +45,16 @@ public sealed class CanvasGeometry
         ? (Math.Max(_real.CellWidth - 8, 24), Math.Max(_real.CellHeight - 8, 24))
         : (_cellWidth - 8, _cellHeight - 8);
 
-    /// <summary>块左上角（真实几何：像素原点 + 步长；固定网格：步长 + 4）。</summary>
+    /// <summary>
+    ///     块左上角。真实几何时以桌面几何原点为基准归一化——
+    ///     桌面坐标可能是负值（副屏在左）或很大（副屏在右），直接使用会让整块画布落在可视区外。
+    /// </summary>
     public (double X, double Y) BlockPosition(int col, int row)
     {
         if (_real is { } g)
         {
             var r = g.CellRect(col, row);
-            return (Pad + r.X, Pad + r.Y);
+            return (Pad + (r.X - g.OriginX), Pad + (r.Y - g.OriginY));
         }
 
         return (Pad + col * _cellWidth + 4, Pad + row * _cellHeight + 4);
@@ -66,10 +69,10 @@ public sealed class CanvasGeometry
         return (columns * _cellWidth + 16, rows * _cellHeight + 16);
     }
 
-    /// <summary>画布坐标 → 网格单元；越界返回 null。</summary>
+    /// <summary>画布坐标 → 网格单元；越界返回 null。与 <see cref="BlockPosition" /> 使用同一归一化。</summary>
     public (int Col, int Row)? CellAt(double x, double y, int columns, int rows)
     {
-        if (_real is { } g) return g.CellAt(x - Pad, y - Pad, columns, rows);
+        if (_real is { } g) return g.CellAt(x - Pad + g.OriginX, y - Pad + g.OriginY, columns, rows);
 
         var col = (int)Math.Floor((x - Pad) / _cellWidth);
         var row = (int)Math.Floor((y - Pad) / _cellHeight);

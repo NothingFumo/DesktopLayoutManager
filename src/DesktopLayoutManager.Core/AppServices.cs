@@ -17,8 +17,11 @@ public static class AppServices
 
     public static readonly string SnapshotsDir = Path.Combine(AppData, "snapshots");
 
-    public static readonly string BackupsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desktop-layout-backups");
+    /// <summary>
+    ///     备份目录放在应用数据目录，而不是桌面：
+    ///     桌面上的备份文件夹本身会成为图标，污染布局快照与恢复（设计文档 §14.5 的既有教训）。
+    /// </summary>
+    public static readonly string BackupsDir = Path.Combine(AppData, "backups");
 
     static AppServices()
     {

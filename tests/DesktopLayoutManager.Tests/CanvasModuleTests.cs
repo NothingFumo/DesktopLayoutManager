@@ -17,9 +17,29 @@ public class CanvasModuleTests
     {
         var g = Real();
 
-        Assert.Equal((28.0, 38.0), g.BlockPosition(0, 0));
-        Assert.Equal((28.0 + 95, 38.0 + 111), g.BlockPosition(1, 1));
+        // 归一化：原点 (20,30) 不参与块定位，块总从画布左上留白开始
+        Assert.Equal((8.0, 8.0), g.BlockPosition(0, 0));
+        Assert.Equal((8.0 + 95, 8.0 + 111), g.BlockPosition(1, 1));
         Assert.Equal((95.0 - 8, 111.0 - 8), g.BlockSize);
+    }
+
+    [Fact]
+    public void 副屏坐标_块仍从画布左上开始()
+    {
+        // 实测场景：桌面图标位于右侧副屏，X = 1943..3653
+        var g = new CanvasGeometry(new LayoutGeometry(1943, 2, 95, 111));
+
+        Assert.Equal((8.0, 8.0), g.BlockPosition(0, 0));
+        Assert.Equal((8.0 + 95 * 18, 8.0), g.BlockPosition(18, 0));
+
+        // 内容尺寸只与网格数相关，块不会落在内容之外
+        var (w, h) = g.ContentSize(19, 9);
+        Assert.True(g.BlockPosition(18, 8).X + g.BlockSize.W <= w);
+        Assert.True(g.BlockPosition(18, 8).Y + g.BlockSize.H <= h);
+
+        // 命中测试与渲染使用同一归一化
+        Assert.Equal((0, 0), g.CellAt(9, 9, 19, 9));
+        Assert.Equal((1, 1), g.CellAt(9 + 95, 9 + 111, 19, 9));
     }
 
     [Fact]

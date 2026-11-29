@@ -1,7 +1,9 @@
 # 从源图生成多尺寸 .ico：先四边同量裁剪（最大空白），再生成 16-256px PNG 帧
 param(
-    [string]$Source = 'C:\Users\Lenovo\Desktop\a.png',
-    [string]$Output = 'D:/workspace/DesktopLayoutManager/src/DesktopLayoutManager.App/Assets/app.ico',
+    [string]$Source = (Join-Path $PSScriptRoot '..\samples\app-icon.png'),
+    [string]$Output = (Join-Path $PSScriptRoot '..\src\DesktopLayoutManager.App.Wpf\Assets\app.ico'),
+    # 光学留白：紧边方向占画布的比例（0.04 = 每边 4%，Windows 图标惯例）
+    [double]$PaddingRatio = 0.04,
     [switch]$NoCrop
 )
 Add-Type -AssemblyName System.Drawing
@@ -36,24 +38,35 @@ if (-not $NoCrop) {
     }
 
     if ($maxX -ge 0) {
-        $left = $minX; $top = $minY
-        $right = $w - 1 - $maxX; $bottom = $h - 1 - $maxY
-        # 四边同量裁剪：取最小边距（保证不裁到内容，且最大化去掉空白）
-        $crop = [Math]::Min([Math]::Min($left, $top), [Math]::Min($right, $bottom))
-        if ($crop -gt 0) {
-            Write-Output "内容包围盒: L$left T$top R$right B$bottom → 裁剪量 $crop px（四边同量）"
-            $newW = $w - 2 * $crop; $newH = $h - 2 * $crop
-            $cropped = New-Object System.Drawing.Bitmap($newW, $newH, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-            $g = [System.Drawing.Graphics]::FromImage($cropped)
-            $g.DrawImage($srcImage, (New-Object System.Drawing.Rectangle(0, 0, $newW, $newH)),
-                (New-Object System.Drawing.Rectangle($crop, $crop, $newW, $newH)),
-                [System.Drawing.GraphicsUnit]::Pixel)
-            $g.Dispose()
-            $srcImage.Dispose()
-            $srcImage = $cropped
-        } else {
-            Write-Output "内容已贴边（最小边距 0），不裁剪"
+        # 逐边裁剪到内容包围盒，再以内容中心补成正方形（透明填充）：
+        # 紧边方向边距为 0，另一方向对称留白，且不拉伸画面。
+        $contentW = $maxX - $minX + 1
+        $contentH = $maxY - $minY + 1
+        $side = [Math]::Max($contentW, $contentH)
+        # 留白：把内容缩到画布的 (1 - 2*ratio)，紧边两侧各留 ratio
+        if ($PaddingRatio -gt 0 -and $PaddingRatio -lt 0.45) {
+            $side = [int][Math]::Ceiling($side / (1 - 2 * $PaddingRatio))
         }
+        if ($side -gt [Math]::Min($w, $h)) { $side = [Math]::Min($w, $h) }
+        $centerX = [int][Math]::Floor(($minX + $maxX) / 2)
+        $centerY = [int][Math]::Floor(($minY + $maxY) / 2)
+        $cropX = $centerX - [int][Math]::Floor($side / 2)
+        $cropY = $centerY - [int][Math]::Floor($side / 2)
+        if ($cropX -lt 0) { $cropX = 0 }
+        if ($cropY -lt 0) { $cropY = 0 }
+        if ($cropX + $side -gt $w) { $cropX = $w - $side }
+        if ($cropY + $side -gt $h) { $cropY = $h - $side }
+
+        Write-Output "内容包围盒: L$minX T$minY R$($w - 1 - $maxX) B$($h - 1 - $maxY) → 裁剪 ${side}x${side} @ ($cropX,$cropY)"
+        $cropped = New-Object System.Drawing.Bitmap($side, $side, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $g = [System.Drawing.Graphics]::FromImage($cropped)
+        $g.Clear([System.Drawing.Color]::Transparent)
+        $g.DrawImage($srcImage, (New-Object System.Drawing.Rectangle(0, 0, $side, $side)),
+            (New-Object System.Drawing.Rectangle($cropX, $cropY, $side, $side)),
+            [System.Drawing.GraphicsUnit]::Pixel)
+        $g.Dispose()
+        $srcImage.Dispose()
+        $srcImage = $cropped
     } else {
         Write-Output "未检测到内容，跳过裁剪"
     }
